@@ -1,16 +1,16 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "gongchae-board",
-  "description": "신입 공채 공고를 예의 있게 모으고 지원 현황을 보드로 관리하는 Claude Code 플러그인",
+  "name": "k-gongchae",
+  "description": "한국 신입 공채 준비를 처음부터 끝까지 돕는 Claude Code 플러그인. 공고 수집, 지원 보드, 경험 정리, 자기소개서, 포트폴리오, 면접 준비",
   "owner": {
     "name": "onehowon",
     "url": "https://github.com/onehowon"
   },
   "plugins": [
     {
-      "name": "gongchae-board",
-      "description": "채용 사이트의 새 공고를 robots.txt를 지키며 모아 기준대로 거르고, 지원 보드와 시즌 결과 대시보드를 만든다.",
-      "source": "./plugins/gongchae-board",
+      "name": "k-gongchae",
+      "description": "한국 신입 공채 준비 도구 모음. 공고를 예의 있게 모으고, 지원을 보드로 관리하고, 경험과 숫자를 한곳에 정리해 자기소개서·포트폴리오·면접 답변을 만든다.",
+      "source": "./plugins/k-gongchae",
       "category": "productivity"
     }
   ]

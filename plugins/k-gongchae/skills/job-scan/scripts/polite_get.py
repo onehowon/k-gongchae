@@ -52,6 +52,7 @@ def main():
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
     st = Path(a.state)
     st.mkdir(parents=True, exist_ok=True)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)  # 저장 폴더가 없으면 curl이 200을 받고도 아무것도 남기지 않는다
     meta_f, log_f = st / "hosts.json", st / "requests.tsv"
 
     with open(st / ".lock", "w") as lock:

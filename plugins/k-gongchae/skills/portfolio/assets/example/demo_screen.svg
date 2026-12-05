@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+  <defs>
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D2A4D"/>
+      <stop offset="1" stop-color="#3B2F63"/>
+    </linearGradient>
+  </defs>
+  <rect width="1000" height="680" fill="#EEF1F4"/>
+  <text x="24" y="50" font-size="28" font-weight="700" fill="#16191D">고친 첫 화면</text>
+  <rect x="20" y="70" width="960" height="590" rx="10" fill="#FFFFFF" stroke="#C9D0D7"/>
+  <rect x="20" y="70" width="960" height="36" rx="10" fill="#E3E7EC"/>
+  <circle cx="44" cy="88" r="6" fill="#C9D0D7"/><circle cx="64" cy="88" r="6" fill="#C9D0D7"/><circle cx="84" cy="88" r="6" fill="#C9D0D7"/>
+  <rect x="20" y="106" width="960" height="56" fill="#FFF1E8"/>
+  <text x="500" y="143" font-size="26" font-weight="700" fill="#B5461A" text-anchor="middle">사전 예약하면 전설 탈것과 한정 의상을 드립니다</text>
+  <rect x="20" y="162" width="960" height="498" fill="url(#hero)"/>
+  <circle cx="120" cy="220" r="3" fill="#FFFFFF" opacity=".8"/><circle cx="520" cy="200" r="4" fill="#FFFFFF" opacity=".7"/>
+  <circle cx="300" cy="560" r="130" fill="#5B4A94" opacity=".55"/>
+  <text x="70" y="330" font-size="60" font-weight="800" fill="#FFFFFF">별빛 원정대</text>
+  <text x="70" y="380" font-size="26" fill="#D9DEF0">사전 예약 진행 중</text>
+  <rect x="580" y="200" width="360" height="400" rx="14" fill="#FFFFFF"/>
+  <text x="610" y="252" font-size="28" font-weight="700" fill="#16191D">두 칸이면 끝납니다</text>
+  <text x="610" y="302" font-size="22" fill="#525C68">휴대폰 번호</text>
+  <rect x="610" y="314" width="300" height="48" rx="8" fill="#F7F8FA" stroke="#C9D0D7"/>
+  <text x="610" y="402" font-size="22" fill="#525C68">기기 종류</text>
+  <rect x="610" y="414" width="142" height="48" rx="8" fill="#F3F0FA" stroke="#3B2F63"/>
+  <text x="681" y="446" font-size="22" fill="#3B2F63" text-anchor="middle">안드로이드</text>
+  <rect x="768" y="414" width="142" height="48" rx="8" fill="#F7F8FA" stroke="#C9D0D7"/>
+  <text x="839" y="446" font-size="22" fill="#525C68" text-anchor="middle">아이폰</text>
+  <rect x="610" y="500" width="300" height="68" rx="10" fill="#E8622C"/>
+  <text x="760" y="544" font-size="28" font-weight="700" fill="#FFFFFF" text-anchor="middle">사전 예약하기</text>
+  <rect x="860" y="8" width="128" height="34" rx="6" fill="#16191D"/>
+  <text x="924" y="32" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">예시 그림</text>
+</svg>

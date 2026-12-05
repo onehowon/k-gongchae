@@ -1,0 +1,21 @@
+{
+  "name": "k-gongchae",
+  "version": "0.2.0",
+  "description": "한국 신입 공채 준비 도구 모음. 공고를 예의 있게 모으고, 지원을 보드로 관리하고, 경험과 숫자를 한곳에 정리해 자기소개서·포트폴리오·면접 답변을 만든다.",
+  "author": {
+    "name": "onehowon",
+    "url": "https://github.com/onehowon"
+  },
+  "license": "MIT",
+  "keywords": [
+    "job-search",
+    "korean",
+    "recruiting",
+    "cover-letter",
+    "portfolio",
+    "resume",
+    "interview",
+    "userscript",
+    "robots-txt"
+  ]
+}

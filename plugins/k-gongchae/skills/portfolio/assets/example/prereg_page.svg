@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+  <defs>
+    <linearGradient id="hero" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1D2A4D"/>
+      <stop offset="1" stop-color="#3B2F63"/>
+    </linearGradient>
+  </defs>
+  <rect width="1000" height="680" fill="#EEF1F4"/>
+  <!-- 왼쪽: 첫 화면 -->
+  <text x="24" y="50" font-size="28" font-weight="700" fill="#16191D">첫 화면</text>
+  <rect x="20" y="70" width="470" height="590" rx="10" fill="#FFFFFF" stroke="#C9D0D7"/>
+  <rect x="20" y="70" width="470" height="36" rx="10" fill="#E3E7EC"/>
+  <circle cx="44" cy="88" r="6" fill="#C9D0D7"/><circle cx="64" cy="88" r="6" fill="#C9D0D7"/><circle cx="84" cy="88" r="6" fill="#C9D0D7"/>
+  <text x="40" y="140" font-size="24" font-weight="800" fill="#16191D">가나게임즈</text>
+  <text x="300" y="140" font-size="20" fill="#525C68">게임</text>
+  <text x="352" y="140" font-size="20" fill="#525C68">소식</text>
+  <text x="404" y="140" font-size="20" fill="#525C68">고객센터</text>
+  <rect x="20" y="160" width="470" height="500" fill="url(#hero)"/>
+  <circle cx="90" cy="220" r="3" fill="#FFFFFF" opacity=".8"/><circle cx="410" cy="200" r="4" fill="#FFFFFF" opacity=".7"/>
+  <circle cx="360" cy="300" r="2.5" fill="#FFFFFF" opacity=".8"/><circle cx="140" cy="330" r="2" fill="#FFFFFF" opacity=".7"/>
+  <circle cx="255" cy="560" r="120" fill="#5B4A94" opacity=".55"/>
+  <text x="255" y="390" font-size="56" font-weight="800" fill="#FFFFFF" text-anchor="middle">별빛 원정대</text>
+  <text x="255" y="436" font-size="24" fill="#D9DEF0" text-anchor="middle">사전 예약 진행 중</text>
+  <text x="255" y="630" font-size="20" fill="#B9C1DA" text-anchor="middle">아래로 내려 보세요</text>
+  <!-- 오른쪽: 내려야 보이는 곳 -->
+  <text x="514" y="50" font-size="28" font-weight="700" fill="#16191D">두 번 내려야 보이는 곳</text>
+  <rect x="510" y="70" width="470" height="590" rx="10" fill="#FFFFFF" stroke="#C9D0D7"/>
+  <text x="534" y="116" font-size="24" font-weight="700" fill="#16191D">사전 예약 보상</text>
+  <rect x="534" y="132" width="132" height="64" rx="8" fill="#F3F0FA"/><text x="600" y="172" font-size="20" fill="#3B2F63" text-anchor="middle">전설 탈것</text>
+  <rect x="680" y="132" width="132" height="64" rx="8" fill="#F3F0FA"/><text x="746" y="172" font-size="20" fill="#3B2F63" text-anchor="middle">한정 의상</text>
+  <rect x="826" y="132" width="130" height="64" rx="8" fill="#F3F0FA"/><text x="891" y="172" font-size="20" fill="#3B2F63" text-anchor="middle">성장 지원</text>
+  <g font-size="20" fill="#525C68">
+    <text x="534" y="236">이름</text><rect x="660" y="214" width="296" height="34" rx="6" fill="#F7F8FA" stroke="#C9D0D7"/>
+    <text x="534" y="286">휴대폰 번호</text><rect x="660" y="264" width="296" height="34" rx="6" fill="#F7F8FA" stroke="#C9D0D7"/>
+    <text x="534" y="336">생년월일</text><rect x="660" y="314" width="296" height="34" rx="6" fill="#F7F8FA" stroke="#C9D0D7"/>
+    <text x="534" y="386">이메일</text><rect x="660" y="364" width="296" height="34" rx="6" fill="#F7F8FA" stroke="#C9D0D7"/>
+    <text x="534" y="436">기기 종류</text><rect x="660" y="414" width="296" height="34" rx="6" fill="#F7F8FA" stroke="#C9D0D7"/>
+    <text x="534" y="486">약관 동의</text><rect x="660" y="466" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#8A929C"/>
+    <text x="692" y="486">전체 동의</text>
+  </g>
+  <rect x="534" y="560" width="422" height="64" rx="10" fill="#E8622C"/>
+  <text x="745" y="601" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">사전 예약하기</text>
+  <rect x="860" y="8" width="128" height="34" rx="6" fill="#16191D"/>
+  <text x="924" y="32" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">예시 그림</text>
+</svg>

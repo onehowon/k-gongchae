@@ -32,7 +32,10 @@ def parse_due(due):
     if due == "상시":
         return None, ""
     day, _, tm = due.partition(" ")
-    return dt.date.fromisoformat(day), tm
+    try:
+        return dt.date.fromisoformat(day), tm
+    except ValueError:
+        sys.exit(f"due를 읽지 못했습니다: {due!r}. 「YYYY-MM-DD HH:MM」, 「YYYY-MM-DD」, 「상시」 가운데 하나로 고쳐 주세요")
 
 
 def fmt(d, tm=""):

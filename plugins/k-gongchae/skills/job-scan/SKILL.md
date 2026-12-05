@@ -37,8 +37,9 @@ description: 지난 수집 뒤 채용 사이트에 새로 올라온 공고를 �
 1. **기준과 상태 읽기.** `criteria.md`, `sources.json`, `scan_state.json`, 최근 보고서 두세 개, `board_data.json`을 읽는다.
 2. **출처별 목록 받기.** `references/sources.md`에서 출처 유형별 방법을 보고, 시작점 뒤의 공고만 받는다. 요청은 이렇게 보낸다.
    ```
-   python3 -I <스킬 폴더>/scripts/polite_get.py "<URL>" -o .scan_raw/MMDD/<이름> --state .scan_state
+   python3 -I <스킬 폴더>/scripts/polite_get.py "<URL>" -o .scan_raw/MMDD/<이름> --state .scan_state/MMDD
    ```
+   상태 폴더는 수집하는 날마다 새로 쓴다. 이 폴더에 robots.txt 판정과 막힌 호스트가 남기 때문에, 같은 폴더를 계속 쓰면 robots.txt를 다시 판정하지 않고 한 번 막힌 호스트도 계속 건너뛴다.
    종료 코드가 2면 robots.txt가 막은 것이고, 3이면 그 호스트가 이번 수집에서 멈춘 것이다. 둘 다 보고서에 적고 다음 출처로 넘어간다.
 3. **후보 상세 확인.** 기준에 걸릴 만한 공고만 상세 페이지를 받는다. 마감, 고용형태, 지원 자격은 원문 글자 그대로 옮긴다. 본문이 이미지라 읽지 못하면 「확인 필요」로 둔다.
 4. **나누기.** `criteria.md`의 줄 하나하나에 비춰 나눈다.
