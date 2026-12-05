@@ -3,7 +3,7 @@
 
 사용:
   python3 -I build_portfolio.py portfolio.json -o out.pdf
-         [--html out.html] [--text out.txt] [--experiences 채용/experiences.json]
+         [--html out.html] [--text out.txt] [--experiences 채용/_공통/experiences.json]
          [--accent "#1F5FBF"] [--chrome PATH] [--no-check]
   python3 -I build_portfolio.py --selftest
 

@@ -19,7 +19,7 @@
 
 사용
   python3 -I charcount.py <파일 또는 -> [--limit N] [--method incl|incl2|incl0|excl|utf8|cp949]
-  python3 -I charcount.py 채용/자소서/가나전자/상품기획.md --by-heading
+  python3 -I charcount.py 채용/가나전자/3_상품기획_1220/03_자소서.md --by-heading
   python3 -I charcount.py --selftest
 
 종료 코드: 0 제한 안(또는 제한 없음), 1 판정 셈법으로 제한을 넘음, 2 입력 오류.

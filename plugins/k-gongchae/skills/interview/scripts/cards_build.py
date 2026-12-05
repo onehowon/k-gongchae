@@ -2,7 +2,7 @@
 """면접 답변 카드(cards.md)를 인쇄용 한 장짜리 HTML로 만든다.
 
 사용
-  python3 cards_build.py <cards.md> -o <cards.html> [--claims 채용/claims.json] [--pdf <cards.pdf>] [--chrome <경로>]
+  python3 cards_build.py <cards.md> -o <cards.html> [--claims 채용/_공통/claims.json] [--pdf <cards.pdf>] [--chrome <경로>]
   python3 cards_build.py --selftest
 
 cards.md 형식

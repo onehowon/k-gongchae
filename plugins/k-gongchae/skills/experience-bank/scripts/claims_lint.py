@@ -19,8 +19,8 @@
   - 「claims-lint: skip」 표시가 있는 줄. <!-- claims-lint: skip --> 처럼 주석 안에 둬도 된다.
 
 사용
-  python3 -I claims_lint.py <파일 또는 폴더...> --claims 채용/claims.json [--strict]
-  python3 -I claims_lint.py --claims 채용/claims.json --check-bank 채용/experiences.json
+  python3 -I claims_lint.py <파일 또는 폴더...> --claims 채용/_공통/claims.json [--strict]
+  python3 -I claims_lint.py --claims 채용/_공통/claims.json --check-bank 채용/_공통/experiences.json
   python3 -I claims_lint.py --selftest
 
 종료 코드: 0 깨끗함, 1 발견(경고는 --strict일 때만 1), 2 입력 오류.
@@ -467,9 +467,9 @@ def main(argv=None):
         sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="주장 장부(claims.json)와 어긋나는 표현과 숫자를 찾는다.")
     ap.add_argument("files", nargs="*", help="검사할 파일이나 폴더(.md .txt .html .json)")
-    ap.add_argument("--claims", help="주장 장부 경로(예: 채용/claims.json)")
+    ap.add_argument("--claims", help="주장 장부 경로(예: 채용/_공통/claims.json)")
     ap.add_argument("--strict", action="store_true", help="장부에 없는 숫자(경고)도 실패로 센다")
-    ap.add_argument("--check-bank", metavar="EXPERIENCES", help="경험 은행(예: 채용/experiences.json) 형식도 검사한다")
+    ap.add_argument("--check-bank", metavar="EXPERIENCES", help="경험 은행(예: 채용/_공통/experiences.json) 형식도 검사한다")
     ap.add_argument("--selftest", action="store_true", help="내장 시험을 돌린다")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -477,7 +477,7 @@ def main(argv=None):
         print("selftest 통과")
         return 0
     if not a.claims:
-        ap.error("--claims 채용/claims.json 이 필요합니다")
+        ap.error("--claims 채용/_공통/claims.json 이 필요합니다")
     if not a.files and not a.check_bank:
         ap.error("검사할 파일이나 --check-bank 를 주세요")
     try:

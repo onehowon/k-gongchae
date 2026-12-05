@@ -19,7 +19,7 @@
    ],
    "claims": ["c-team-sales", "c-branches", "c-report-time"],
    "skills": ["스프레드시트", "업무 자동화", "보고서 작성"],
-   "evidence": ["채용/증거/주간보고_양식_전후.png"],
+   "evidence": ["채용/_공통/증거/주간보고_양식_전후.png"],
    "share": "anonymize"
   },
   {
@@ -41,7 +41,7 @@
    ],
    "claims": ["c-team-capstone", "c-signups", "c-price-ratio", "c-survey"],
    "skills": ["서비스 기획", "사용자 조사", "React"],
-   "evidence": ["채용/증거/졸업프로젝트_발표자료.pdf"],
+   "evidence": ["채용/_공통/증거/졸업프로젝트_발표자료.pdf"],
    "share": "ok"
   },
   {
@@ -61,7 +61,7 @@
    ],
    "claims": ["c-club-size", "c-visitors"],
    "skills": ["홍보", "콘텐츠 기획"],
-   "evidence": ["채용/증거/전시_방명록_집계.jpg"],
+   "evidence": ["채용/_공통/증거/전시_방명록_집계.jpg"],
    "share": "ok"
   },
   {

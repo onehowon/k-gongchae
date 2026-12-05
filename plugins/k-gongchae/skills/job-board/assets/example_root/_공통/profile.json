@@ -1,0 +1,28 @@
+{
+ "name": {"ko": "홍길동", "en": "Hong Gildong"},
+ "birth": "2000-01-01",
+ "phone": "010-0000-0000",
+ "email": "gildong@example.com",
+ "address": "",
+ "education": [
+  {"school": "가나대학교", "major": "경영정보학", "degree": "학사",
+   "from": "2019.03", "to": "2025.02", "status": "졸업", "gpa": "3.7", "gpa_max": "4.5"}
+ ],
+ "career": [
+  {"org": "다라소프트", "role": "영업지원 인턴", "type": "인턴", "from": "2025.01", "to": "2025.06"}
+ ],
+ "certificates": [
+  {"name": "정보처리기사", "issuer": "한국산업인력공단", "date": "2024.06", "number": ""}
+ ],
+ "languages": [
+  {"test": "TOEIC", "score": "850", "date": "2024.10"}
+ ],
+ "military": {"status": "군필", "branch": "육군", "from": "2020.05", "to": "2021.11"},
+ "awards": [
+  {"name": "창업 아이디어 경진대회 우수상", "org": "가나대학교", "date": "2023.11"}
+ ],
+ "activities": [
+  {"name": "사진 동아리", "org": "가나대학교", "from": "2022.03", "to": "2023.02", "desc": "정기 전시 홍보 담당"}
+ ],
+ "links": {"github": "https://github.com/example", "portfolio": ""}
+}

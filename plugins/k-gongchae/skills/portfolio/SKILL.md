@@ -5,22 +5,23 @@ description: 채용 공고(JD)와 경험 은행, 주장 장부를 읽어 지원 
 
 # 포트폴리오 (portfolio)
 
-지원 회사 하나에 맞춘 포트폴리오를 **portfolio.json 한 파일**로 쓰고, 생성기로 16:9 PDF를 만든다. 실무자는 전체를 읽지 않고 훑어본다. 그래서 쪽마다 요점 하나, 결론 문장 제목, 큰 글씨, 실물 사진을 지킨다. 경험 쪽마다 「그 경험을 이 회사 일에 어떻게 쓰는지」를 한 칸에 적는다.
+지원 회사 하나에 맞춘 포트폴리오를 **JSON 한 파일**(공고 폴더의 `04_포트폴리오.json`)로 쓰고, 생성기로 16:9 PDF를 만든다. 실무자는 전체를 읽지 않고 훑어본다. 그래서 쪽마다 요점 하나, 결론 문장 제목, 큰 글씨, 실물 사진을 지킨다. 경험 쪽마다 「그 경험을 이 회사 일에 어떻게 쓰는지」를 한 칸에 적는다.
 
 ## 작업 폴더
 
-사용자가 따로 정하지 않으면 현재 폴더 아래 `채용/`을 쓴다.
+사용자가 따로 정하지 않으면 현재 폴더 아래 `채용/`을 쓴다. 폴더 전체 모양은 job-board 스킬의 「작업 폴더」에 있다. `<공고 폴더>`는 `채용/<회사>/<순번>_<직무>_<MMDD>/`이고, 공고가 하나뿐인 회사는 회사 폴더 자체다.
 
 | 파일 | 내용 | 없을 때 |
 |---|---|---|
-| `jd/<회사>_<직무>.md` | 공고 원문 사본 | 사용자에게 공고 원문을 붙여 달라고 해서 이 이름으로 저장한다 |
-| `experiences.json` | 경험 은행 | experience-bank 스킬로 먼저 만든다 |
-| `claims.json` | 주장 장부(쓸 수 있는 숫자와 표현) | experience-bank 스킬로 먼저 만든다. 장부 없이 숫자를 쓰지 않는다 |
-| `board_data.json` | 지원 보드 | 없어도 된다. 다른 회사 이름이 섞였는지 볼 때 쓴다 |
-| `포트폴리오/<회사>/portfolio.json` | 쪽 내용 | 이 스킬이 쓴다. 본보기는 `assets/portfolio.example.json` |
-| `포트폴리오/<회사>/<이름>_포트폴리오_<회사>.pdf` | 결과물 | 이 스킬이 만든다 |
+| `<공고 폴더>/00_공고원문.md` | 공고 원문과 상태 메타 | 사용자에게 공고 원문을 붙여 달라고 해서 job-board 스킬의 「공고 넣기」대로 만든다 |
+| `_공통/experiences.json` | 경험 은행 | experience-bank 스킬로 먼저 만든다 |
+| `_공통/claims.json` | 주장 장부(쓸 수 있는 숫자와 표현) | experience-bank 스킬로 먼저 만든다. 장부 없이 숫자를 쓰지 않는다 |
+| `_공통/profile.json` | 인적사항. PDF 파일 이름의 `<이름>`을 `name.ko`에서 가져온다 | 사용자에게 이름을 묻는다 |
+| `<공고 폴더>/04_포트폴리오.json` | 쪽 내용 | 이 스킬이 쓴다. 본보기는 `assets/portfolio.example.json` |
+| `<공고 폴더>/04_포트폴리오.txt` | PDF에 보이는 글만 뽑은 것. 검사에 쓴다 | 생성기가 만든다 |
+| `<공고 폴더>/<이름>_포트폴리오_<회사>.pdf` | 결과물. `<회사>`는 메타의 회사다(예: `홍길동_포트폴리오_가나게임즈.pdf`) | 이 스킬이 만든다 |
 
-쪽 종류와 JSON 모양은 `references/page-patterns.md`, 검토 기준은 `references/review-checklist.md`에 있다. `assets/example/`에는 본보기에 쓴 가상 공고와 예시 그림이 있다. 본보기의 경험과 숫자는 experience-bank 스킬의 예시 파일(`../experience-bank/assets/`)에서 가져왔다.
+쪽 종류와 JSON 모양은 `references/page-patterns.md`, 검토 기준은 `references/review-checklist.md`에 있다. `assets/example/`에는 본보기에 쓴 가상 공고와 예시 그림이 있다. 같은 공고가 job-board 스킬의 `assets/example_root/가나게임즈/1_사업PM_1215/00_공고원문.md`에 메타와 함께 들어 있다. 본보기의 경험과 숫자는 experience-bank 스킬의 예시 파일(`../experience-bank/assets/`)에서 가져왔다.
 
 ## 반드시 지킬 것
 
@@ -38,7 +39,7 @@ description: 채용 공고(JD)와 경험 은행, 주장 장부를 읽어 지원 
 
 ## 절차
 
-1. **공고와 재료 읽기.** `jd/<회사>_<직무>.md`, `experiences.json`, `claims.json`을 읽는다. 공고에서 하는 일, 자격, 우대, 제출 형식(PDF, 쪽 수, 파일 크기 한도), AI 활용 조항을 뽑는다. 크기 한도가 공고에 없으면 「(미확인)」으로 두고 접수 화면에서 확인해 달라고 말한다.
+1. **공고와 재료 읽기.** `<공고 폴더>/00_공고원문.md`, `_공통/experiences.json`, `_공통/claims.json`을 읽는다. 같은 회사 폴더에 `00_회사_공통.md`나 공고 폴더에 `01_리서치.md`가 있으면 함께 읽는다. 공고에서 하는 일, 자격, 우대, 제출 형식(PDF, 쪽 수, 파일 크기 한도), AI 활용 조항을 뽑는다. 크기 한도가 공고에 없으면 「(미확인)」으로 두고 접수 화면에서 확인해 달라고 말한다.
 2. **경험 3~5개 고르기.** 공고 문구와 겹치는 정도로 고른다. 숫자 근거(장부)와 사진·화면 근거가 있는 경험을 앞에 둔다. `private`은 후보에서 뺀다. 고른 결과를 표로 보여 주고 사용자 확인을 받는다.
 
    | 경험 | 겹치는 공고 문구 | 근거(장부 숫자, 사진) | 공개 범위 | 쓸지 |
@@ -49,29 +50,29 @@ description: 채용 공고(JD)와 경험 은행, 주장 장부를 읽어 지원 
    - **B 회사 문제 중심**: 사용자가 회사 서비스를 직접 써 보고 찾은 문제가 있고, 실제로 돌아가는 데모를 만들었거나 만들 시간이 있을 때. 표지, 회사 문제 쪽, 데모 쪽, 한 장 요약(지난 결과 숫자), 경험 쪽 2~3장, 마무리.
    - **A와 B 섞기**: 문제 한 쪽과 데모 한 쪽을 앞에 두고 나머지는 A로 간다.
    데모가 없는데 B를 고르지 않는다. 쪽 수는 6~10쪽을 기본으로 하고 공고의 쪽 수 한도를 따른다.
-4. **portfolio.json 쓰기.** `포트폴리오/<회사>/portfolio.json`에 쓴다.
+4. **portfolio.json 쓰기.** `<공고 폴더>/04_포트폴리오.json`에 쓴다. 그림은 `<공고 폴더>/images/`에 모은다.
    - 쪽 제목은 결론 문장으로 쓴다(「~했습니다」). 제목만 이어 읽어도 이야기가 되게 한다.
    - 경험 쪽마다 `link` 칸에 「그 경험을 이 회사 일에 어떻게 쓰는지」를 공고 문구로 적는다.
-   - 사진과 화면은 경험의 `evidence` 경로와 사용자 폴더에서 찾는다. 「사진이 없다」고 말하기 전에 사용자 폴더부터 찾아본다. 그림 경로는 portfolio.json 기준이다.
+   - 사진과 화면은 경험의 `evidence` 경로와 사용자 폴더에서 찾는다. 「사진이 없다」고 말하기 전에 사용자 폴더부터 찾아본다. 그림 경로는 `04_포트폴리오.json`이 있는 폴더 기준이다.
    - 캡처는 핵심 부분만 `crop`으로 잘라 크게 쓰고, 설명할 곳은 `marks`로 번호를 단다.
-5. **PDF 만들기.**
+5. **PDF 만들기.** 예시는 가나게임즈 사업PM 공고다.
    ```
-   python3 -I <스킬 폴더>/scripts/build_portfolio.py 채용/포트폴리오/<회사>/portfolio.json \
-     -o 채용/포트폴리오/<회사>/<이름>_포트폴리오_<회사>.pdf \
-     --text 채용/포트폴리오/<회사>/portfolio.txt --experiences 채용/experiences.json
+   python3 -I <스킬 폴더>/scripts/build_portfolio.py 채용/가나게임즈/1_사업PM_1215/04_포트폴리오.json \
+     -o 채용/가나게임즈/1_사업PM_1215/홍길동_포트폴리오_가나게임즈.pdf \
+     --text 채용/가나게임즈/1_사업PM_1215/04_포트폴리오.txt --experiences 채용/_공통/experiences.json
    ```
    종료 코드가 0이면 깨끗하고, 1이면 넘친 쪽이나 작은 글씨가 있다(PDF는 만든다). 2는 입력 오류라 PDF를 만들지 않았고, 3은 Chrome을 찾지 못한 것이다. 「고칠 것」과 「경고」 줄은 모두 고치거나, 그대로 둘 이유를 사용자에게 말한다. 강조색은 `meta.accent`나 `--accent` 하나로 바꾼다.
 6. **썸네일로 보기.** 전체를 한 장으로 모아 보고, 2~3쪽은 크게 렌더해 직접 본다. 그림 파일은 Read 도구로 연다.
    ```
-   python3 -I <스킬 폴더>/scripts/contact_sheet.py <PDF> -o 채용/포트폴리오/<회사>/sheet.jpg
-   pdftoppm -f 3 -l 3 -r 96 -png <PDF> 채용/포트폴리오/<회사>/쪽
+   python3 -I <스킬 폴더>/scripts/contact_sheet.py <PDF> -o <공고 폴더>/미리보기/sheet.jpg
+   pdftoppm -f 3 -l 3 -r 96 -png <PDF> <공고 폴더>/미리보기/쪽
    ```
    `references/review-checklist.md`의 항목을 하나씩 본다. 고칠 것이 있으면 4단계로 돌아간다.
-7. **검사 돌리기.** 5단계에서 뽑은 `portfolio.txt`로 돌린다. 경로는 이 스킬 폴더 기준이다.
+7. **검사 돌리기.** 5단계에서 뽑은 `04_포트폴리오.txt`로 돌린다. 경로는 이 스킬 폴더 기준이다.
    ```
-   python3 -I <스킬 폴더>/../cover-letter/scripts/style_lint.py 채용/포트폴리오/<회사>/portfolio.txt
-   python3 -I <스킬 폴더>/../experience-bank/scripts/claims_lint.py 채용/포트폴리오/<회사>/portfolio.txt --claims 채용/claims.json
-   python3 -I <스킬 폴더>/../cover-letter/scripts/mixcheck.py 채용/포트폴리오/<회사>/portfolio.txt --company <회사> --board 채용/board_data.json
+   python3 -I <스킬 폴더>/../cover-letter/scripts/style_lint.py <공고 폴더>/04_포트폴리오.txt
+   python3 -I <스킬 폴더>/../experience-bank/scripts/claims_lint.py <공고 폴더>/04_포트폴리오.txt --claims 채용/_공통/claims.json
+   python3 -I <스킬 폴더>/../cover-letter/scripts/mixcheck.py <공고 폴더>/04_포트폴리오.txt --company <회사> --root 채용
    ```
    그 스킬이 설치되지 않아 스크립트가 없으면 어떤 검사를 못 했는지 사용자에게 말한다. 명사 쌓기 경고 가운데 회사·학교 이름처럼 고칠 수 없는 것은 그대로 둔다.
 8. **최종 PDF 건네기.** 생성기가 출력한 「PDF 제목 속성」에 다른 회사 이름이 없는지 본다. 파일 크기와 쪽 수를 지원 사이트의 한도와 맞춘다. 사용자에게 짧게 보고한다: 파일 경로, 쪽 수, 크기, 남은 경고, 사용자가 정할 것(뺄 내용 후보, 쓸 사진).

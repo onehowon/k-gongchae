@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 """다른 회사 이름 찾기. 지난 지원서를 고쳐 쓸 때 다른 회사 이름이 남았는지 본다.
 
-찾을 이름은 지원 보드(board_data.json)의 todo, pending, failed에 있는 회사(co)와 --names로 준 이름이다.
---company로 준 이름(지원하는 회사와 그 별칭)은 뺀다. 지원 회사 이름 안에 든 다른 이름
-(예: 「가나전자」 안의 「가나」)은 세지 않는다.
+찾을 이름
+- --root <작업 폴더>: 회사 폴더 이름. _나 .으로 시작하는 폴더(_공통, _보드 등)는 뺀다.
+- --board <board_data.json>: 지원 보드의 todo, pending, failed에 있는 회사(co).
+- --names: 쉼표로 준 이름.
+빼는 이름
+- --company로 준 이름(지원하는 회사와 그 별칭). 지원 회사 이름 안에 든 다른 이름
+  (예: 「가나전자」 안의 「가나」)은 세지 않는다.
+- --root를 주면 검사할 파일이 들어 있는 회사 폴더 이름도 지원 회사로 본다.
+- --root를 주면 <작업 폴더>/_공통/profile.json의 career[].org(전에 다닌 회사)를 뺀다. 경험을 쓰면
+  전에 다닌 회사 이름은 자연히 나오기 때문이다. 다만 그 회사에 지원한 글을 고쳐 쓸 때는 이 이름을 잡지 못한다.
+  --names로 직접 준 이름은 전에 다닌 회사여도 찾는다.
 
 본문뿐 아니라 HTML의 <title>, 속성, 주석과 파일 이름도 본다. .docx .pptx .xlsx .hwpx는 압축을 풀어
 문서 속성(제목, 작성자)까지 본다. PDF는 읽지 못하니 만든 원본을 검사한다.
 
 사용
-  python3 -I mixcheck.py <파일> --company "가나전자,GANA" [--board 채용/board_data.json] [--names 다라소프트,마바테크]
+  python3 -I mixcheck.py <파일> --company "가나전자,GANA" --root 채용 [--names 다라소프트,마바테크]
+  python3 -I mixcheck.py <파일> --company "가나전자,GANA" --board 채용/_보드/board_data.json
   python3 -I mixcheck.py --selftest
 
 종료 코드: 0 없음, 1 발견, 2 입력 오류.
@@ -46,6 +55,37 @@ def board_names(path):
             for n in clean_name(row.get("co")):
                 out.append((n, "보드 " + key))
     return out
+
+
+def root_names(root):
+    """작업 폴더의 회사 폴더 이름. _나 .으로 시작하는 폴더는 회사가 아니다."""
+    out = []
+    for name in sorted(os.listdir(root)):
+        if name.startswith(("_", ".")) or not os.path.isdir(os.path.join(root, name)):
+            continue
+        for n in clean_name(name):
+            out.append((n, "회사 폴더"))
+    return out
+
+
+def career_orgs(root):
+    """<작업 폴더>/_공통/profile.json의 career[].org. 파일이 없으면 빈 목록."""
+    path = os.path.join(root, "_공통", "profile.json")
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8-sig") as f:
+        data = json.load(f)
+    rows = data.get("career") if isinstance(data, dict) else None
+    return [n for c in rows or [] if isinstance(c, dict) for n in clean_name(c.get("org"))]
+
+
+def company_of(path, root):
+    """파일이 <작업 폴더>/<회사>/ 아래에 있으면 그 회사 폴더 이름."""
+    rel = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
+    parts = rel.split(os.sep)
+    if len(parts) < 2 or parts[0] == ".." or parts[0].startswith(("_", ".")):
+        return None
+    return parts[0]
 
 
 def name_re(name):
@@ -109,10 +149,11 @@ def find_mixes(text, candidates, company):
     return out
 
 
-def build_candidates(board, names, company):
-    cands = []
-    if board:
-        cands += board_names(board)
+def build_candidates(board, names, company, root=None, allow=()):
+    """찾을 이름 [(이름, 출처)]. allow(전에 다닌 회사)는 회사 폴더와 보드에서 온 이름에서만 뺀다."""
+    found = (root_names(root) if root else []) + (board_names(board) if board else [])
+    keep = {a.lower() for a in allow}
+    cands = [(n, src) for n, src in found if n.lower() not in keep]
     for n in names:
         for c in clean_name(n):
             cands.append((c, "--names"))
@@ -151,7 +192,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="지원서에 다른 회사 이름이 남았는지 찾는다.")
     ap.add_argument("file", nargs="?", help="검사할 파일")
     ap.add_argument("--company", help="지원하는 회사 이름과 별칭, 쉼표로 구분")
-    ap.add_argument("--board", help="지원 보드 파일(예: 채용/board_data.json)")
+    ap.add_argument("--root", help="작업 폴더(예: 채용). 회사 폴더 이름을 찾을 이름으로 쓴다")
+    ap.add_argument("--board", help="지원 보드 파일(예: 채용/_보드/board_data.json)")
     ap.add_argument("--names", default="", help="더 찾을 회사 이름, 쉼표로 구분")
     ap.add_argument("--selftest", action="store_true", help="내장 시험을 돌린다")
     a = ap.parse_args(argv)
@@ -162,18 +204,34 @@ def main(argv=None):
     if not a.file or not a.company:
         ap.error("파일과 --company 가 필요합니다")
     company = [c.strip() for c in a.company.split(",") if c.strip()]
+    allow = []
+    if a.root:
+        if not os.path.isdir(a.root):
+            print("작업 폴더가 없습니다: %s" % a.root, file=sys.stderr)
+            return 2
+        home = company_of(a.file, a.root)
+        if home:
+            company.append(home)
+        try:
+            allow = career_orgs(a.root)
+        except (OSError, ValueError) as e:
+            print("_공통/profile.json을 읽지 못해 전에 다닌 회사를 빼지 못했습니다: %s" % e, file=sys.stderr)
     company = sorted({x for c in company for x in clean_name(c) + [c]}, key=len, reverse=True)
     names = [n.strip() for n in a.names.split(",") if n.strip()]
     try:
-        candidates = build_candidates(a.board, names, company)
+        candidates = build_candidates(a.board, names, company, a.root, allow)
     except (OSError, ValueError) as e:
         print("보드 파일을 읽지 못했습니다: %s" % e, file=sys.stderr)
         return 2
     if not candidates:
-        print("찾을 이름이 없습니다. --board나 --names를 주세요", file=sys.stderr)
+        print("찾을 이름이 없습니다. --root, --board, --names 가운데 하나를 주세요", file=sys.stderr)
         return 2
+    skipped = [n for n, _ in (root_names(a.root) if a.root else []) if n.lower() in {x.lower() for x in allow}]
+    if skipped:
+        print("전에 다닌 회사라 찾지 않은 이름: %s" % ", ".join(skipped))
     try:
-        found = check_file(a.file, candidates, company)
+        asked = {n.lower() for n in names}
+        found = check_file(a.file, candidates, company + [x for x in allow if x.lower() not in asked])
     except (OSError, ValueError, zipfile.BadZipFile, UnicodeDecodeError) as e:
         print("%s: %s" % (a.file, e), file=sys.stderr)
         return 2
@@ -233,6 +291,34 @@ def selftest():
     with contextlib.redirect_stderr(io.StringIO()):
         assert main([os.path.join(d, "x.pdf"), "--company", "가나전자", "--board", board]) == 2
         assert main([clean, "--company", "가나전자"]) == 2
+        assert main([clean, "--company", "가나전자", "--root", os.path.join(d, "없음")]) == 2
+
+    # --root: 회사 폴더 이름을 찾고, 지원 회사 폴더와 전에 다닌 회사는 뺀다
+    root = os.path.join(d, "채용")
+    for sub in ("_공통", "_보드", ".git", "가나전자/1_상품기획_1220", "다라소프트", "마바테크/1_IT기획_1110", "(주)사아은행"):
+        os.makedirs(os.path.join(root, sub))
+    with open(os.path.join(root, "_공통", "profile.json"), "w", encoding="utf-8") as f:
+        json.dump({"career": [{"org": "다라소프트", "role": "운영 인턴"}, {"org": ""}]}, f, ensure_ascii=False)
+    assert [n for n, _ in root_names(root)] == ["사아은행", "가나전자", "다라소프트", "마바테크"]
+    assert career_orgs(root) == ["다라소프트"] and career_orgs(d) == []
+    assert company_of(os.path.join(root, "가나전자", "1_상품기획_1220", "03_자소서.md"), root) == "가나전자"
+    assert company_of(os.path.join(root, "_공통", "x.md"), root) is None and company_of(clean, root) is None
+    cands = build_candidates(None, ["다라소프트"], ["가나전자"], root, ["다라소프트"])
+    assert cands == [("사아은행", "회사 폴더"), ("마바테크", "회사 폴더"), ("다라소프트", "--names")], cands
+    essay = os.path.join(root, "가나전자", "1_상품기획_1220", "03_자소서.md")
+    with open(essay, "w", encoding="utf-8") as f:
+        f.write("다라소프트 운영 인턴으로 일하며 배운 점을 가나전자 상품기획에 쓰겠습니다.\n")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert main([essay, "--company", "GANA", "--root", root]) == 0    # 폴더로 지원 회사를 안다
+    assert "전에 다닌 회사라 찾지 않은 이름: 다라소프트" in out.getvalue()
+    with open(essay, "a", encoding="utf-8") as f:
+        f.write("마바테크의 IT 기획 업무와 _보드 화면을 보았습니다.\n")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert main([essay, "--company", "가나전자", "--root", root]) == 1
+    assert out.getvalue().count("(회사 폴더)") == 1 and "「마바테크」" in out.getvalue()
+    with contextlib.redirect_stdout(io.StringIO()) as out:    # --names로 직접 준 이름은 전에 다닌 회사여도 찾는다
+        assert main([essay, "--company", "가나전자", "--root", root, "--names", "다라소프트"]) == 1
+    assert "「다라소프트」 (--names)" in out.getvalue()
 
 
 if __name__ == "__main__":

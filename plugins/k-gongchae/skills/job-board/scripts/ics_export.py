@@ -2,11 +2,14 @@
 """지원 보드(board_data.json)의 마감과 전형 일정을 달력 파일(.ics)로 내보낸다.
 
 사용
-  python3 ics_export.py <board_data.json> -o <공채일정.ics> [--year 2026]
-  python3 ics_export.py --selftest
+  python3 -I ics_export.py <board_data.json> -o <공채일정.ics> [--year 2026]
+  python3 -I ics_export.py --root <작업 폴더> [-o <작업 폴더>/_보드/공채일정.ics] [--year 2026]
+  python3 -I ics_export.py --selftest
 
+- board_data.json은 board_sync.py가 만든 파일이다. --root를 주면 board_sync.py로 회사 폴더를 바로 읽는다.
 - todo[].due
   "YYYY-MM-DD HH:MM"은 그 시각의 마감 일정, "YYYY-MM-DD"는 그날 종일 일정이 된다. "상시"는 건너뛴다.
+  「24:00」 마감은 같은 날 23:59로 넣는다(다음 날 00:00으로 넣으면 달력에 하루 늦게 보인다).
 - pending[].next
   「인적성 10.18」, 「1차 면접 11.27 14:00」, 「11.27(금) 14:00~15:00 임원 면접」처럼 적힌 날짜와 시각을 읽는다.
   날짜 앞의 말(없으면 뒤의 말)을 일정 이름으로 쓴다. 시각만 있고 끝 시각이 없으면 1시간짜리로 넣는다.
@@ -89,6 +92,14 @@ def unfold(text):
 
 # ---------- 보드 읽기 ----------
 
+def clock(h, m):
+    """시와 분으로 dt.time을 만든다. 「24:00」은 그날 23:59로 본다. 틀린 시각은 ValueError."""
+    h, m = int(h), int(m)
+    if (h, m) == (24, 0):
+        return dt.time(23, 59)
+    return dt.time(h, m)
+
+
 def clean(s):
     s = re.sub(rf"^[{EDGE}]+|[{EDGE}]+$", "", s)
     return re.sub(r"^(까지|부터|에)\s*", "", s).strip()
@@ -121,8 +132,8 @@ def parse_next(text, year, today):
             y, rolled = pick_year(mo, d, year, today)
         try:
             date = dt.date(y, mo, d)
-            start = dt.time(int(m.group(4)), int(m.group(5))) if m.group(4) else None
-            end = dt.time(int(m.group(6)), int(m.group(7))) if m.group(6) else None
+            start = clock(m.group(4), m.group(5)) if m.group(4) else None
+            end = clock(m.group(6), m.group(7)) if m.group(6) else None
         except ValueError:
             bad.append(m.group(0).strip())
             continue
@@ -191,13 +202,15 @@ def build(board, now, today, year=None):
         m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}):(\d{2}))?", due)
         try:
             date = dt.date.fromisoformat(m.group(1))
-            start = dt.time(int(m.group(2)), int(m.group(3))) if m.group(2) else None
+            start = clock(m.group(2), m.group(3)) if m.group(2) else None
         except (AttributeError, ValueError):
             rep["unread"].append((name, due))
             continue
         desc = [f"공고: {href}"] if href else []
         if start is None:
             desc.append("보드에 마감 시각이 없어 종일 일정으로 넣었습니다. 공고에서 시각을 확인하세요.")
+        elif (int(m.group(2)), int(m.group(3))) == (24, 0):
+            desc.append("공고의 24:00 마감을 같은 날 23:59로 넣었습니다.")
         L += vevent(make_uid("todo", co, ti), f"마감 · {name}", date, start, None, "\n".join(desc), href, stamp,
                     transparent=True)
         rep["due"] += 1
@@ -401,36 +414,93 @@ def selftest():
     assert broken(data[:-2])
     # 빈 보드도 맞는 파일이다
     assert validate(build({}, now1, T)[0]) == 0
+
+    # 「24:00」 마감은 같은 날 23:59
+    assert clock("24", "00") == dt.time(23, 59)
+    late = {"todo": [{"co": "가나게임즈", "title": "사업PM", "due": "2026-12-15 24:00"},
+                     {"co": "다라반도체", "title": "AI", "due": "2026-12-15 24:30"}],
+            "pending": [{"co": "마바테크", "title": "IT 기획", "next": "과제 제출 12.20 22:00~24:00"}]}
+    data, rep = build(late, now1, T)
+    lines = unfold(data.decode("utf-8"))
+    assert validate(data) == 2 and rep["unread"] == [("다라반도체 AI", "2026-12-15 24:30")]
+    assert "DTSTART;TZID=Asia/Seoul:20261215T235900" in lines
+    assert any("24:00 마감을 같은 날 23:59로" in unesc(x) for x in lines if x.startswith("DESCRIPTION:"))
+    assert "DTEND;TZID=Asia/Seoul:20261220T235900" in lines
+
+    # --root: board_sync.py로 회사 폴더를 바로 읽는다
+    import contextlib
+    import io
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="ics_export_"))
+    try:
+        posts = {"가나게임즈/1_사업PM_1215": "회사: 가나게임즈\n공고: 사업PM\n마감: 2099-12-15 24:00\n상태: 준비\n준비: 초안\n",
+                 "마바테크/1_IT기획_1110": "회사: 마바테크\n공고: IT 기획\n마감: 2026-11-10\n상태: 진행\n"
+                                         "제출일: 2026-11-08\n단계: 서류|done, 1차 면접|now\n다음: 1차 면접 12.11 14:00\n"}
+        for rel, meta in posts.items():
+            (tmp / rel).mkdir(parents=True)
+            (tmp / rel / "00_공고원문.md").write_text(f"---\n{meta}---\n원문\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            assert main(["--root", str(tmp)]) == 0
+        made = tmp / "_보드" / "공채일정.ics"
+        assert validate(made.read_bytes()) == 2, buf.getvalue()
+        lines = unfold(made.read_bytes().decode("utf-8"))
+        assert "DTSTART;TZID=Asia/Seoul:20991215T235900" in lines and "SUMMARY:1차 면접 · 마바테크 IT 기획" in lines
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert main(["--root", str(tmp / "없는 폴더")]) == 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     print("selftest ok")
 
 
-def main():
+def from_root(root, now):
+    """board_sync.py로 작업 폴더를 읽어 (보드, 문제 목록)을 돌려준다."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import board_sync
+    board, _, issues = board_sync.sync(Path(root), now, title="공채 일정")
+    return board, issues
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description="지원 보드의 마감과 전형 일정을 .ics로 내보낸다")
     ap.add_argument("board", nargs="?", help="board_data.json")
-    ap.add_argument("-o", "--out", help="출력 .ics")
+    ap.add_argument("--root", help="작업 폴더(예: 채용). 주면 board_sync.py로 회사 폴더를 바로 읽는다")
+    ap.add_argument("-o", "--out", help="출력 .ics(--root면 기본 <작업 폴더>/_보드/공채일정.ics)")
     ap.add_argument("--year", type=int, help="next 메모의 MM.DD에 붙일 연도")
     ap.add_argument("--selftest", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.selftest:
         selftest()
         return 0
-    if not a.board or not a.out:
-        ap.error("board_data.json과 -o 출력 파일이 필요합니다")
+    if a.board and a.root:
+        ap.error("board_data.json과 --root 가운데 하나만 줍니다")
+    if not a.root and (not a.board or not a.out):
+        ap.error("board_data.json과 -o 출력 파일, 또는 --root가 필요합니다")
+    now_kst = dt.datetime.now(KST)
+    issues = []
     try:
-        board = json.loads(Path(a.board).read_text(encoding="utf-8"))
+        if a.root:
+            board, issues = from_root(a.root, now_kst.replace(tzinfo=None))
+        else:
+            board = json.loads(Path(a.board).read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         print("보드를 읽지 못했습니다:", err)
         return 1
-    data, rep = build(board, dt.datetime.now(dt.timezone.utc), dt.datetime.now(KST).date(), a.year)
+    out = Path(a.out) if a.out else Path(a.root) / "_보드" / "공채일정.ics"
+    data, rep = build(board, dt.datetime.now(dt.timezone.utc), now_kst.date(), a.year)
     n = validate(data)
-    Path(a.out).write_bytes(data)
-    print(f"ok {a.out} 일정 {n}건 (마감 {rep['due']}, 전형 {rep['step']}) · 상시라 건너뜀 {rep['skip']}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    print(f"ok {out} 일정 {n}건 (마감 {rep['due']}, 전형 {rep['step']}) · 상시라 건너뜀 {rep['skip']}")
     for name, label, date in rep["rolled"]:
         print(f"내년으로 봄: {name} · {label} {date:%Y.%m.%d}")
     if rep["unread"]:
         print(f"못 읽은 메모 {len(rep['unread'])}건")
         for name, text in rep["unread"]:
             print(f"- {name}: 「{text}」")
+    bad = sum(1 for lv, _, _ in issues if lv != "참고")
+    if bad:
+        print(f"공고 메타에 오류나 경고 {bad}건이 있습니다. board_sync.py --check로 봅니다")
     return 0
 
 
