@@ -20,7 +20,10 @@
    "claims": ["c-team-sales", "c-branches", "c-report-time"],
    "skills": ["스프레드시트", "업무 자동화", "보고서 작성"],
    "evidence": ["채용/_공통/증거/주간보고_양식_전후.png"],
-   "share": "anonymize"
+   "share": "anonymize",
+   "share_note": "회사 이름은 「IT 서비스 회사」로 바꾸고, 거래처 이름과 내부 문서 이름은 가린다",
+   "public_where": "IT 서비스 회사 영업지원팀 인턴",
+   "mask": ["다라반도체", "영업 실적 원본 시트"]
   },
   {
    "id": "exp-textbook-market",
@@ -69,7 +72,7 @@
    "title": "견적서 오류 유형 정리",
    "when": "2025.04–2025.05",
    "where": "다라소프트 영업지원팀 인턴",
-   "team": "혼자 맡은 업무, 검토는 팀장",
+   "team": "담당자 한 명이 맡은 업무, 검토는 팀장",
    "role": "견적서 검토와 오류 정리",
    "problem": "고객에게 나간 견적서에서 같은 실수가 되풀이됐다",
    "actions": [

@@ -1,10 +1,23 @@
 {
- "note": "작업 폴더에 sources.json으로 복사해서 쓴다. type은 references/sources.md의 유형 이름이다.",
+ "note": "작업 폴더의 _공통/sources.json으로 복사해서 쓴다. type과 칸의 뜻은 references/sources.md에 있다. 회사 이름과 주소는 모두 가상의 예시다.",
  "sources": [
-  {"name": "예시 회사 (Greenhouse)", "type": "greenhouse", "board": "example-board", "terms_checked": false},
-  {"name": "예시 회사 (Lever)", "type": "lever", "company": "example-company", "terms_checked": false},
-  {"name": "예시 회사 (recruiter.co.kr)", "type": "recruiter", "host": "example.recruiter.co.kr", "terms_checked": false},
-  {"name": "예시 채용 정보 사이트 (sitemap)", "type": "sitemap", "url": "https://jobs.example.com/sitemap.xml", "terms_checked": false},
-  {"name": "예시 채용 정보 사이트 (번호형)", "type": "sequential", "url": "https://jobs.example.com/posting/{id}", "max_new": 200, "terms_checked": false}
+  {"name": "가나전자 (Greenhouse)", "type": "greenhouse", "board": "example-board",
+   "where": {"location.name": "Korea|Seoul"}, "terms_checked": false},
+  {"name": "다라소프트 (Lever)", "type": "lever", "company": "example-company",
+   "where": {"categories.location": "Seoul"}, "terms_checked": false},
+  {"name": "마바테크 (recruiter.co.kr)", "type": "recruiter", "host": "example.recruiter.co.kr",
+   "form": "pageSize=100&currentPage=1", "sitemap": "https://example.recruiter.co.kr/app/seo/sitemap.xml",
+   "terms_checked": false},
+  {"name": "예시 채용 정보 사이트 (sitemap)", "type": "sitemap", "url": "https://jobs.example.com/sitemap.xml",
+   "id_regex": "/posting/(\\d+)", "terms_checked": false},
+  {"name": "예시 채용 정보 사이트 (채용 목록)", "type": "list", "url": "https://jobs.example.com/recruit?page={page}",
+   "id_regex": "/posting/(\\d+)", "max_pages": 10, "old_limit": 1, "terms_checked": false},
+  {"name": "예시 채용 정보 사이트 (번호형)", "type": "sequential", "url": "https://jobs.example.com/posting/{id}",
+   "miss_limit": 10, "max_new": 200, "job_regex": "\"category\":\"recruit\"", "terms_checked": false},
+  {"name": "사아은행 (공개 JSON API)", "type": "json",
+   "urls": ["https://api.example.com/jobs?group=business&page={page}", "https://api.example.com/jobs?group=tech&page={page}"],
+   "items": "data.list", "id": "jobId", "time": "postedAt", "title": "title",
+   "where": {"location": "서울|Seoul"}, "newest_first": true, "max_pages": 5, "terms_checked": false},
+  {"name": "카타물산 (채용 페이지)", "type": "page", "url": "https://careers.example.com/ko/home", "terms_checked": false}
  ]
 }

@@ -22,6 +22,8 @@
   python3 -I mixcheck.py --selftest
 
 종료 코드: 0 없음, 1 발견, 2 입력 오류.
+  --root나 --board를 줬는데 지원 회사 말고 찾을 이름이 없으면(첫 지원) 안내만 하고 0으로 끝난다.
+  셋 다 주지 않으면 2다.
 """
 import argparse
 import html
@@ -223,12 +225,17 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         print("보드 파일을 읽지 못했습니다: %s" % e, file=sys.stderr)
         return 2
-    if not candidates:
-        print("찾을 이름이 없습니다. --root, --board, --names 가운데 하나를 주세요", file=sys.stderr)
-        return 2
     skipped = [n for n, _ in (root_names(a.root) if a.root else []) if n.lower() in {x.lower() for x in allow}]
     if skipped:
         print("전에 다닌 회사라 찾지 않은 이름: %s" % ", ".join(skipped))
+    if not candidates:
+        if not (a.root or a.board):
+            print("찾을 이름이 없습니다. --root, --board, --names 가운데 하나를 주세요", file=sys.stderr)
+            return 2
+        # 첫 지원이면 작업 폴더에 지원 회사 폴더뿐이다. 입력 오류가 아니다
+        print("찾을 다른 회사 이름이 없어 건너뜁니다. 작업 폴더와 보드에 지원 회사 말고 다른 회사가 없습니다. "
+              "지난 지원서를 고쳐 썼다면 그 회사 이름을 --names로 줍니다")
+        return 0
     try:
         asked = {n.lower() for n in names}
         found = check_file(a.file, candidates, company + [x for x in allow if x.lower() not in asked])
@@ -319,6 +326,25 @@ def selftest():
     with contextlib.redirect_stdout(io.StringIO()) as out:    # --names로 직접 준 이름은 전에 다닌 회사여도 찾는다
         assert main([essay, "--company", "가나전자", "--root", root, "--names", "다라소프트"]) == 1
     assert "「다라소프트」 (--names)" in out.getvalue()
+
+    # 첫 지원: 작업 폴더에 지원 회사 폴더(와 전에 다닌 회사 폴더)뿐이면 입력 오류가 아니라 안내하고 0
+    first = os.path.join(d, "첫지원")
+    for sub in ("_공통", "가나전자/1_상품기획_1220", "다라소프트"):
+        os.makedirs(os.path.join(first, sub))
+    with open(os.path.join(first, "_공통", "profile.json"), "w", encoding="utf-8") as f:
+        json.dump({"career": [{"org": "다라소프트"}]}, f, ensure_ascii=False)
+    essay2 = os.path.join(first, "가나전자", "1_상품기획_1220", "03_자소서.md")
+    with open(essay2, "w", encoding="utf-8") as f:
+        f.write("다라소프트 인턴 경험을 가나전자 상품기획에 쓰겠습니다.\n")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert main([essay2, "--company", "가나전자", "--root", first]) == 0
+    assert "찾을 다른 회사 이름이 없어 건너뜁니다" in out.getvalue() and "찾지 않은 이름: 다라소프트" in out.getvalue()
+    empty_board = os.path.join(d, "empty_board.json")
+    with open(empty_board, "w", encoding="utf-8") as f:
+        json.dump({"todo": [{"co": "가나전자"}]}, f, ensure_ascii=False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert main([essay2, "--company", "가나전자", "--board", empty_board]) == 0
+        assert main([essay2, "--company", "가나전자", "--root", first, "--names", "마바테크"]) == 0
 
 
 if __name__ == "__main__":

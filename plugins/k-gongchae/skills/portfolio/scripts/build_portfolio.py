@@ -2,7 +2,7 @@
 """포트폴리오 PDF 생성기. portfolio.json 하나로 16:9 장표 PDF를 만든다.
 
 사용:
-  python3 -I build_portfolio.py portfolio.json -o out.pdf
+  python3 -I build_portfolio.py portfolio.json [-o out.pdf | -o 폴더]
          [--html out.html] [--text out.txt] [--experiences 채용/_공통/experiences.json]
          [--accent "#1F5FBF"] [--chrome PATH] [--no-check]
   python3 -I build_portfolio.py --selftest
@@ -10,10 +10,14 @@
 - 쪽 종류와 JSON 모양은 references/page-patterns.md에 있다.
 - 그림 경로는 portfolio.json이 있는 폴더 기준이다. 그림은 모두 HTML 안에 넣어 파일 하나로 만든다.
 - 글자 크기는 고정이다. 넘치면 글씨를 줄이지 말고 내용을 덜어 낸다.
+- -o를 빼거나 폴더를 주면 파일 이름을 「<만든 사람>_포트폴리오_<회사>.pdf」로 짓는다.
+  PDF 제목 속성은 meta.title, 만든 사람 속성은 meta.author(없으면 표지 이름)에서 온다.
 - --text: 쪽에 보이는 글만 뽑아 쓴다. 문체·숫자·회사 이름 검사는 이 파일로 한다.
-- --experiences: 경험 은행과 맞춰 share=private 경험이 들어갔는지, 가려야 할 이름이 남았는지 본다.
+- --experiences: 경험 은행과 맞춰 share=private 경험이 들어갔는지, 가릴 말(mask)과 가려야 할 소속이 남았는지 본다.
+- 자동 점검: 틀 밖으로 넘친 글, 이웃한 칸끼리 겹친 글, 쪽 밖으로 나간 글, 14px보다 작은 글씨,
+  원본의 절반보다 작게 줄어든 그림(캡처 속 글씨가 읽히지 않는다)을 찾는다.
 
-종료 코드: 0 깨끗함, 1 넘침이나 작은 글씨 발견(PDF는 만든다), 2 입력 오류(만들지 않는다), 3 Chrome 문제.
+종료 코드: 0 깨끗함, 1 점검에서 고칠 것 발견(PDF는 만든다), 2 입력 오류(만들지 않는다), 3 Chrome 문제.
 """
 import argparse
 import base64
@@ -32,8 +36,11 @@ import zlib
 from pathlib import Path
 
 PW, PH = 1280, 720            # 16:9, PDF에서는 960×540pt
+CONTENT_W = PW - 112          # 쪽 좌우 여백을 뺀 너비. wide 그림이 이 너비를 다 쓴다
 MIN_FONT_PX = 14              # 이보다 작은 글자는 어디에도 두지 않는다
+MIN_IMG_SCALE = 0.5           # 그림이 원본 픽셀의 이 배율보다 작게 그려지면 캡처 속 글씨가 읽히지 않는다
 MAX_IMG_SIDE = 2000           # Pillow가 있으면 긴 변을 이 크기로 줄인다
+FIG_KEYS = {"src", "caption", "crop", "zoom", "mask", "marks", "boxes", "wide", "place", "photo"}
 DEFAULT_ACCENT = "#1F5FBF"
 INK, INK2, INK3, RULE, WASH = "#16191D", "#454E59", "#6E7782", "#D3D9DF", "#F3F5F7"
 FONT_STACK = ('"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", '
@@ -186,8 +193,23 @@ def _mark(v, where):
     return str(v[0]), _frac(v[1], where, "marks"), _frac(v[2], where, "marks")
 
 
+def zoom_box(z, where):
+    """zoom {"x","y","scale"}을 crop 범위 [왼쪽, 위, 오른쪽, 아래]로 바꾼다.
+    (x, y)를 가운데에 두고 가로세로를 1/scale만 남긴다. 그림 밖으로 나가면 안쪽으로 민다."""
+    if not isinstance(z, dict):
+        raise InputError(f"{where}: zoom은 {{\"x\": 0.3, \"y\": 0.2, \"scale\": 2}}처럼 적습니다")
+    x, y = _frac(z.get("x"), where, "zoom"), _frac(z.get("y"), where, "zoom")
+    s = z.get("scale")
+    if not isinstance(s, (int, float)) or not 1 <= s <= 20:
+        raise InputError(f"{where}: zoom의 scale은 1에서 20 사이 배율입니다(2면 가로세로 절반만 남깁니다). 받은 값: {s!r}")
+    half = 0.5 / s
+    cx, cy = min(max(x, half), 1 - half), min(max(y, half), 1 - half)
+    return [round(cx - half, 6), round(cy - half, 6), round(cx + half, 6), round(cy + half, 6)]
+
+
 def load_image(spec, base, where, warn):
-    """그림을 data URI로 바꾼다. (uri, (가로, 세로), 잘라 낸 범위) 를 돌려준다."""
+    """그림을 data URI로 바꾼다. (uri, (가로, 세로), 잘라 낸 범위, 원본 너비)를 돌려준다.
+    원본 너비는 잘라 낸 부분의 원래 픽셀 너비다. 줄여 넣기 전 값이라 캡처 속 글씨가 얼마나 줄었는지 재는 데 쓴다."""
     src = spec.get("src") if isinstance(spec, dict) else spec
     if not src:
         raise InputError(f"{where}: 그림에 src가 없습니다")
@@ -199,8 +221,13 @@ def load_image(spec, base, where, warn):
     if not p.is_file():
         raise InputError(f"{where}: 그림 파일이 없습니다: {p}")
     crop = spec.get("crop") if isinstance(spec, dict) else None
+    zoom = spec.get("zoom") if isinstance(spec, dict) else None
     masks = (spec.get("mask") or []) if isinstance(spec, dict) else []
-    if crop is not None:
+    if crop is not None and zoom is not None:
+        raise InputError(f"{where}: crop과 zoom은 하나만 씁니다")
+    if zoom is not None:
+        crop = zoom_box(zoom, where)
+    elif crop is not None:
         crop = [_frac(x, where, "crop") for x in crop] if isinstance(crop, list) and len(crop) == 4 else None
         if not crop or crop[2] <= crop[0] or crop[3] <= crop[1]:
             raise InputError(f"{where}: crop은 [왼쪽, 위, 오른쪽, 아래] 비율로 적습니다")
@@ -209,23 +236,23 @@ def load_image(spec, base, where, warn):
 
     if p.suffix.lower() == ".svg":
         if crop or masks:
-            raise InputError(f"{where}: SVG 그림에는 crop과 mask를 쓰지 않습니다. 원본에서 지우거나 PNG로 바꿔 쓰세요")
+            raise InputError(f"{where}: SVG 그림에는 crop, zoom, mask를 쓰지 않습니다. 원본에서 지우거나 PNG로 바꿔 쓰세요")
         size = svg_size(raw.decode("utf-8", "replace"))
         if not size:
             warn(f"{where}: SVG 크기를 읽지 못해 800×600으로 봤습니다")
             size = (800.0, 600.0)
-        return "data:image/svg+xml;base64," + base64.b64encode(raw).decode(), size, (0, 0, 1, 1)
+        return "data:image/svg+xml;base64," + base64.b64encode(raw).decode(), size, (0, 0, 1, 1), size[0]
 
     pil = _pil()
     if pil is None:
         if crop or masks:
-            raise InputError(f"{where}: crop과 mask는 그림을 실제로 잘라 내고 칠해야 해서 {PIL_HINT}")
+            raise InputError(f"{where}: crop, zoom, mask는 그림을 실제로 잘라 내고 칠해야 해서 {PIL_HINT}")
         size, mime = raster_size(raw), _mime(raw)
         if not size or not mime:
             raise InputError(f"{where}: Pillow 없이는 PNG, JPEG, GIF만 넣을 수 있습니다. {PIL_HINT}")
         if len(raw) > 3_000_000:
             warn(f"{where}: 그림이 {len(raw) / 1e6:.1f}MB라 PDF가 커집니다. Pillow가 있으면 줄여서 넣습니다")
-        return f"data:{mime};base64," + base64.b64encode(raw).decode(), size, (0, 0, 1, 1)
+        return f"data:{mime};base64," + base64.b64encode(raw).decode(), size, (0, 0, 1, 1), size[0]
 
     Image, ImageDraw, ImageOps = pil
     try:
@@ -244,6 +271,7 @@ def load_image(spec, base, where, warn):
     if crop:
         im = im.crop((round(crop[0] * W), round(crop[1] * Hh), round(crop[2] * W), round(crop[3] * Hh)))
         box = tuple(crop)
+    nat_w = im.size[0]
     if max(im.size) > MAX_IMG_SIDE:
         im.thumbnail((MAX_IMG_SIDE, MAX_IMG_SIDE))
     buf, mime = io.BytesIO(), "image/png"
@@ -255,12 +283,17 @@ def load_image(spec, base, where, warn):
     else:
         mime = "image/jpeg"
         im.save(buf, "JPEG", quality=86, optimize=True)
-    return f"data:{mime};base64," + base64.b64encode(buf.getvalue()).decode(), im.size, box
+    return f"data:{mime};base64," + base64.b64encode(buf.getvalue()).decode(), im.size, box, nat_w
+
+
+def is_wide(spec):
+    return isinstance(spec, dict) and bool(spec.get("wide"))
 
 
 def figure(spec, ctx, where, slot):
-    """그림 한 장. 번호 표시(marks)와 테두리 강조(boxes)는 원본 그림 기준 비율 좌표로 받는다."""
-    uri, (W, Hh), box = load_image(spec, ctx.base, where, ctx.warn)
+    """그림 한 장. 번호 표시(marks)와 테두리 강조(boxes)는 원본 그림 기준 비율 좌표로 받는다.
+    svg에 원본 너비(data-nat)를 적어 두면 자동 점검이 실제로 그려진 배율을 잰다."""
+    uri, (W, Hh), box, nat_w = load_image(spec, ctx.base, where, ctx.warn)
     bx, by, bw, bh = box[0], box[1], box[2] - box[0], box[3] - box[1]
     s = min(slot[0] / W, slot[1] / Hh)          # 화면에 그려질 배율(대략). 표시 크기를 맞추는 데만 쓴다.
     pal = ctx.pal
@@ -282,8 +315,11 @@ def figure(spec, ctx, where, slot):
     cap = spec.get("caption", "") if isinstance(spec, dict) else ""
     label = H.escape(plain(cap)) if cap else "그림"
     capt = f"<figcaption>{ctx.t(cap)}</figcaption>" if cap else ""
-    return (f'<figure class="fig"><svg class="shot" viewBox="0 0 {W} {Hh}" role="img" aria-label="{label}">'
-            f'{"".join(parts)}</svg>{capt}</figure>')
+    photo = ' data-photo="1"' if isinstance(spec, dict) and spec.get("photo") else ""
+    # 넓은 그림은 왼쪽에 붙여 그림 설명과 줄을 맞춘다
+    par = ' preserveAspectRatio="xMinYMin meet"' if is_wide(spec) else ""
+    return (f'<figure class="fig"><svg class="shot" viewBox="0 0 {W} {Hh}"{par} data-nat="{nat_w:g}"{photo} '
+            f'role="img" aria-label="{label}">{"".join(parts)}</svg>{capt}</figure>')
 
 
 # ── 쪽 ─────────────────────────────────────────────────────────
@@ -351,27 +387,48 @@ def r_summary(p, ctx):
     return _page("sm", ctx, p, "한눈에 보기", body)
 
 
-def _figs(p, ctx, slot_w, slot_h):
-    figs = p.get("figures") or ([p["figure"]] if p.get("figure") else [])
+def fig_list(p):
+    return p.get("figures") or ([p["figure"]] if p.get("figure") else [])
+
+
+def _figs(figs, ctx, slot_w, slot_h, cls=""):
     if not figs:
         return ""
     h = (slot_h - 16 * (len(figs) - 1)) / len(figs) - 32
-    return '<div class="figs">' + "".join(
+    return f'<div class="figs{cls}">' + "".join(
         figure(f, ctx, f"{ctx.no}쪽 그림", (slot_w, h)) for f in figs) + "</div>"
+
+
+def _with_wide(row, wides, ctx):
+    """넓은 그림(wide)이 있는 쪽. 글 묶음(row)을 한 줄로 두고, 그림은 쪽 너비를 다 써서 위나 아래에 둔다."""
+    top = [f for f in wides if f.get("place") == "above"]
+    bottom = [f for f in wides if f.get("place") != "above"]
+    return (_figs(top, ctx, CONTENT_W, 300, " wide") + f'<div class="row">{row}</div>' +
+            _figs(bottom, ctx, CONTENT_W, 300, " wide"))
 
 
 def r_experience(p, ctx):
     did = "".join(f"<li>{ctx.t(d)}</li>" for d in p["did"])
     big = f'<span class="big">{ctx.t(p["result_value"])}</span>' if p.get("result_value") else ""
     link_label = f'{ctx.company}에서' if ctx.company else "지원 회사에서"
-    left = (f'<div class="four"><dl><dt>{ctx.t("문제")}</dt><dd>{ctx.t(p["problem"])}</dd>'
+    figs = fig_list(p)
+    wides = [f for f in figs if is_wide(f)]
+    side = [f for f in figs if not is_wide(f)]
+    head = (f'<dt>{ctx.t("문제")}</dt><dd>{ctx.t(p["problem"])}</dd>'
             f'<dt>{ctx.t("역할")}</dt><dd>{ctx.t(p["role"])}</dd>'
-            f'<dt>{ctx.t("한 일")}</dt><dd><ul>{did}</ul></dd>'
-            f'<dt>{ctx.t("결과")}</dt><dd class="res">{big}{ctx.t(p["result"])}</dd></dl>'
-            f'{_box(ctx, p["link"], link_label)}</div>')
+            f'<dt>{ctx.t("한 일")}</dt><dd><ul>{did}</ul></dd>')
+    res = f'<dt>{ctx.t("결과")}</dt><dd class="res">{big}{ctx.t(p["result"])}</dd>'
     sub = f'<p class="meta">{ctx.t(p["meta"])}</p>' if p.get("meta") else ""
-    figs = _figs(p, ctx, 500, 430)
-    return _page("ex" + ("" if figs else " nofig"), ctx, p, "경험", left + figs, sub)
+    if wides and not side:
+        # 넓은 그림만 있으면 네 칸을 두 줄로 나눠 글 높이를 줄인다: 왼쪽 문제·역할·한 일, 오른쪽 결과와 회사 연결 칸
+        left = (f'<div class="four two"><dl>{head}</dl><div class="rc"><dl>{res}</dl>'
+                f'{_box(ctx, p["link"], link_label)}</div></div>')
+        return _page("ex wd", ctx, p, "경험", _with_wide(left, wides, ctx), sub)
+    left = f'<div class="four"><dl>{head}{res}</dl>{_box(ctx, p["link"], link_label)}</div>'
+    if wides:
+        return _page("ex wd", ctx, p, "경험", _with_wide(left + _figs(side, ctx, 400, 260), wides, ctx), sub)
+    figs_html = _figs(side, ctx, 500, 430)
+    return _page("ex" + ("" if figs_html else " nofig"), ctx, p, "경험", left + figs_html, sub)
 
 
 def _says(ctx, items):
@@ -382,14 +439,18 @@ def _says(ctx, items):
     return f'<div class="says">{out}</div>'
 
 
+def _fig_and_side(cls, p, ctx, side, slot_h, tag):
+    if is_wide(p["figure"]):
+        return _page(cls + " wd", ctx, p, tag, _with_wide(side, [p["figure"]], ctx))
+    return _page(cls, ctx, p, tag, _figs([p["figure"]], ctx, 640, slot_h) + side)
+
+
 def r_company_problem(p, ctx):
-    figs = _figs({"figure": p["figure"]}, ctx, 640, 470)
     side = f'<div class="side">{_says(ctx, p["observations"])}{_box(ctx, p.get("why"), "왜 중요한가")}</div>'
-    return _page("pr", ctx, p, "제안 · 직접 써 보고 찾은 문제", figs + side)
+    return _fig_and_side("pr", p, ctx, side, 470, "제안 · 직접 써 보고 찾은 문제")
 
 
 def r_demo(p, ctx):
-    figs = _figs({"figure": p["figure"]}, ctx, 640, 450)
     kpis = "".join(f'<div class="kpi"><b>{ctx.t(k.get("name", ""))}</b><span>{ctx.t(k.get("how", ""))}</span></div>'
                    for k in p.get("kpis", []))
     kpis = f'<div><div class="lab">{ctx.t(p.get("kpis_label") or "볼 지표")}</div><div class="kpis">{kpis}</div></div>' if kpis else ""
@@ -397,11 +458,11 @@ def r_demo(p, ctx):
     if p.get("url") or p.get("qr"):
         qr = ""
         if p.get("qr"):
-            uri, _, _ = load_image({"src": p["qr"]}, ctx.base, f"{ctx.no}쪽 QR", ctx.warn)
+            uri = load_image({"src": p["qr"]}, ctx.base, f"{ctx.no}쪽 QR", ctx.warn)[0]
             qr = f'<img src="{uri}" alt="">'
         url = f'<div class="url">{qr}<span>{ctx.t(p.get("url", ""))}</span></div>'
     side = f'<div class="side">{_says(ctx, p["steps"])}{kpis}{url}</div>'
-    return _page("dm", ctx, p, "제안 · 만들어 본 해결안", figs + side)
+    return _fig_and_side("dm", p, ctx, side, 450, "제안 · 만들어 본 해결안")
 
 
 def r_business_flow(p, ctx):
@@ -500,6 +561,16 @@ def validate(doc):
             warns.append(f"{i}쪽 제목이 결론 문장이 아닙니다. 제목만 읽어도 이야기가 이어지게 「~했습니다」로 써 보세요: {plain(p['title'])}")
         if ty == "experience" and not (p.get("figure") or p.get("figures")):
             warns.append(f"{i}쪽: 사진이나 화면이 없습니다. 사용자 파일에서 실물 근거를 찾아 넣으세요")
+        for f in fig_list(p) if ty in ("experience", "company_problem", "demo") else []:
+            if not isinstance(f, dict):
+                continue
+            odd = sorted(set(f) - FIG_KEYS)
+            if odd:
+                warns.append(f"{i}쪽 그림: 모르는 칸 {', '.join(odd)} 은 쓰지 않습니다(오타인지 확인)")
+            if f.get("place") not in (None, "above", "below"):
+                raise InputError(f"{i}쪽 그림: place는 above(글 위)나 below(글 아래)입니다. 받은 값: {f.get('place')!r}")
+            if f.get("place") and not f.get("wide"):
+                warns.append(f"{i}쪽 그림: place는 wide 그림에만 씁니다")
     for i, p in enumerate(doc["pages"], 1):
         refs = [it.get("ref") for it in p.get("items", []) + (p.get("rows", []) if p["type"] == "role_fit" else [])
                 if isinstance(it, dict)]
@@ -555,6 +626,16 @@ font-weight:700;text-align:center;line-height:1.5}
 .four .big{display:block;font-size:40px;line-height:1.15;font-weight:800;color:var(--acct);letter-spacing:-.02em}
 .four .box{margin-top:auto}
 .pr .figs,.dm .figs{width:56%%}
+.wd .bd{flex-direction:column;gap:18px}
+.wd .row{flex:none;display:flex;gap:40px;min-height:0}
+.wd .figs.wide{width:100%%;flex:1 1 0;min-height:0}
+.wd .row .figs{width:34%%}
+.four.two{flex-direction:row;gap:36px}
+.four.two>dl{flex:1.3 1 0;min-width:0}
+.four.two .rc{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:16px}
+.wd .side{flex-direction:row;gap:32px}
+.wd .side>*{flex:1 1 0;min-width:0}
+.wd .side .box,.wd .url{margin-top:0}
 .side{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:20px}
 .says{display:flex;flex-direction:column;gap:14px}
 .say{display:grid;grid-template-columns:30px 1fr;gap:12px;font-size:20px;line-height:1.5}
@@ -618,21 +699,66 @@ table.fit{width:100%%;height:100%%;border-collapse:collapse;table-layout:fixed}
 .cv .r i{display:block;margin-top:6px;font-style:normal;font-size:18px;line-height:1.45;color:var(--ink2)}
 """
 
-# 넘침과 작은 글씨를 찾는 점검 스크립트. 점검용 사본에만 넣고 PDF용 HTML에는 넣지 않는다.
+# 점검 스크립트. 점검용 사본에만 넣고 PDF용 HTML에는 넣지 않는다. 쪽마다 찾는 것:
+#  over  틀(.chk) 밖으로 넘친 글과 그림
+#  overlap  이웃한 칸끼리 겹친 글. 칸마다 실제로 보이는 것(글 줄, 그림, 바탕색이나 테두리가 있는 상자)의
+#           범위를 재고, 같은 부모 아래 이웃 칸의 범위와 겹치는지 본다. 본문이 칸 높이를 넘어 각주 위에 그려지는 일을 잡는다
+#  out  쪽(1280×720) 밖으로 나가 잘린 글과 그림
+#  small  14px보다 작은 글씨
+#  scale  원본 픽셀보다 MIN_IMG_SCALE배 넘게 줄어 그려진 그림(data-photo가 있는 사진은 뺀다)
 CHECK_JS = """(async()=>{try{await document.fonts.ready}catch(e){}
-const MIN=%s,out=[];
+const MIN=%(min)s,MINSCALE=%(scale)s,TOL=3,out=[];
+const own=el=>[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
+const name=el=>((el.textContent||'').trim().replace(/\\s+/g,' ').slice(0,24))||el.getAttribute('aria-label')||'그림';
+const hit=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>TOL&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>TOL;
+const shown=el=>el.getClientRects().length>0;
+const skipBox=el=>{const d=getComputedStyle(el).display;return d==='none'||d==='contents'||d.startsWith('table-column')};
+const grow=(e,q)=>{if(!q)return e;if(!e)return{left:q.left,top:q.top,right:q.right,bottom:q.bottom};
+ e.left=Math.min(e.left,q.left);e.top=Math.min(e.top,q.top);e.right=Math.max(e.right,q.right);e.bottom=Math.max(e.bottom,q.bottom);return e};
+const painted=el=>{const cs=getComputedStyle(el);
+ if(!/rgba\\(\\d+, \\d+, \\d+, 0\\)|transparent/.test(cs.backgroundColor))return true;
+ return['Top','Right','Bottom','Left'].some(s=>parseFloat(cs['border'+s+'Width'])>0&&cs['border'+s+'Style']!=='none')};
+const visMemo=new Map();
+function vis(el){if(visMemo.has(el))return visMemo.get(el);let e=null;
+ const tag=el.tagName.toLowerCase();
+ if(shown(el)&&!skipBox(el)){
+  if(tag==='svg'||tag==='img'||painted(el))e=grow(e,el.getBoundingClientRect());
+  if(tag!=='svg'&&tag!=='img'){
+   for(const n of el.childNodes){if(n.nodeType===3&&n.textContent.trim()){const rg=document.createRange();rg.selectNodeContents(n);
+    for(const q of rg.getClientRects())if(q.width&&q.height)e=grow(e,q)}}
+   for(const c of el.children)e=grow(e,vis(c))}}
+ visMemo.set(el,e);return e}
+function culprit(el,box){for(const c of [el,...el.querySelectorAll('*')]){const t=c.tagName.toLowerCase();
+  if(c.closest('svg')&&t!=='svg')continue;
+  if(t==='svg'||t==='img'){if(hit(c.getBoundingClientRect(),box))return name(c);continue}
+  for(const n of c.childNodes){if(n.nodeType===3&&n.textContent.trim()){const rg=document.createRange();rg.selectNodeContents(n);
+   for(const q of rg.getClientRects())if(hit(q,box))return n.textContent.trim().replace(/\\s+/g,' ').slice(0,24)}}}
+ return name(el)}
 document.querySelectorAll('section.pg').forEach((pg,i)=>{
- const r={page:i+1,over:[],small:[]},seen=new Set();
- const own=el=>[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
+ const r={page:i+1,over:[],overlap:[],out:[],small:[],scale:[]},seen=new Set(),pr=pg.getBoundingClientRect();
  pg.querySelectorAll('.chk').forEach(f=>{const fr=f.getBoundingClientRect();
   f.querySelectorAll('*').forEach(el=>{const sv=el.closest('svg');if(sv&&sv!==el)return;
    if(!(own(el)||el.tagName.toLowerCase()==='svg'||el.tagName==='IMG'))return;
    const b=el.getBoundingClientRect();if(!b.width&&!b.height)return;
    if(b.bottom>fr.bottom+2||b.right>fr.right+2||b.left<fr.left-2||b.top<fr.top-2){
     const s=(el.textContent||'').trim().slice(0,30)||'그림';if(!seen.has(s)){seen.add(s);r.over.push(s)}}})});
+ pg.querySelectorAll('*').forEach(el=>{const sv=el.closest('svg');if(sv&&sv!==el)return;
+  if(!(own(el)||el.tagName.toLowerCase()==='svg'||el.tagName==='IMG'))return;
+  const b=el.getBoundingClientRect();if(!b.width&&!b.height)return;
+  if(b.bottom>pr.bottom+1||b.right>pr.right+1||b.left<pr.left-1||b.top<pr.top-1)r.out.push(name(el))});
+ [pg,...pg.querySelectorAll('*')].forEach(par=>{if(par.closest('svg')||!shown(par))return;
+  const kids=[...par.children].filter(c=>shown(c)&&!skipBox(c));
+  for(let a=0;a<kids.length;a++)for(let b=a+1;b<kids.length;b++){
+   const ea=grow(grow(null,kids[a].getBoundingClientRect()),vis(kids[a])),eb=grow(grow(null,kids[b].getBoundingClientRect()),vis(kids[b]));
+   if(hit(ea,eb)){const k=culprit(kids[a],eb)+' / '+culprit(kids[b],ea);if(!seen.has(k)){seen.add(k);r.overlap.push(k)}}}});
  pg.querySelectorAll('*').forEach(el=>{if(el.closest('svg')||!own(el))return;
   const fs=parseFloat(getComputedStyle(el).fontSize);
   if(fs<MIN-0.01)r.small.push(fs+'px '+el.textContent.trim().slice(0,20))});
+ pg.querySelectorAll('svg.shot[data-nat]').forEach(sv=>{if(sv.hasAttribute('data-photo'))return;
+  const b=sv.getBoundingClientRect(),vb=sv.viewBox.baseVal,nat=parseFloat(sv.getAttribute('data-nat'));
+  if(!b.width||!vb||!vb.width||!nat)return;
+  const w=Math.min(b.width,b.height*vb.width/vb.height),s=w/nat;
+  if(s<MINSCALE)r.scale.push({name:sv.getAttribute('aria-label')||'그림',scale:Math.round(s*100)/100})});
  out.push(r)});
 document.body.setAttribute('data-check',JSON.stringify(out));})();"""
 
@@ -652,22 +778,55 @@ def build(doc, base, accent=None):
     cover = next((p for p in doc["pages"] if p["type"] == "cover"), {})
     title = meta.get("title") or " ".join(x for x in (
         f'{cover.get("name", "")} 포트폴리오'.strip(), "—", meta.get("company", ""), meta.get("role", "")) if x)
+    author = doc_author(doc)
     css = CSS % dict(INK=INK, INK2=INK2, INK3=INK3, RULE=RULE, WASH=WASH, FONT=FONT_STACK, **pal)
-    html = (f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{H.escape(title)}</title>'
+    who = f'<meta name="author" content="{H.escape(author)}">' if author else ""
+    html = (f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{H.escape(title)}</title>{who}'
             f'<style>{css}</style></head><body>{"".join(sections)}</body></html>')
     page_texts = ["\n".join(t) for t in ctx.page_texts]
-    return {"html": html, "title": title, "page_texts": page_texts, "warnings": ctx.warnings,
+    return {"html": html, "title": title, "author": author, "page_texts": page_texts, "warnings": ctx.warnings,
             "text": title + "\n\n" + "\n\n".join(page_texts) + "\n"}
 
 
-def check_sources(doc, page_texts, exp_path):
-    """경험 은행의 share 값과 맞춘다. private이 들어갔거나 가릴 이름이 남았으면 InputError."""
+def term_re(term):
+    """가릴 말을 찾는 정규식. 띄어쓰기와 영문 대소문자는 무시하고, 영문·숫자로 끝나는 말은 낱말 경계를 본다
+    (「GNA」는 「GNA는」을 잡지만 「GNAX」는 잡지 않는다). resume, claims_lint와 같은 규칙이다."""
+    chars = [c for c in str(term) if not c.isspace()]
+    if not chars:
+        return None
+    word = lambda c: c.isascii() and c.isalnum()
+    return re.compile(("(?<![A-Za-z0-9])" if word(chars[0]) else "") + r"\s*".join(re.escape(c) for c in chars) +
+                      ("(?![A-Za-z0-9])" if word(chars[-1]) else ""), re.I)
+
+
+def share_rules(e):
+    """경험 하나의 공개 규칙: (보여 줄 소속, 가릴 말 목록, 이 경험의 글에서 가릴 소속 낱말, 새 칸을 썼는지).
+    - mask나 public_where가 있으면 그 두 칸만 따른다. public_where가 비어 있으면 where를 그대로 보여 주고,
+      채워 있으면 where 대신 보여 주며 where의 첫 낱말(회사 이름)을 이 경험의 글에서 가린다.
+    - 두 칸이 없고 share가 anonymize면 예전대로 where를 빼고 where의 첫 낱말을 가린다. resume와 같은 규칙이다."""
+    where = str(e.get("where") or "").strip()
+    org = where.split()[0] if where.split() else ""
+    org = org if len(org) >= 2 else ""
+    if "mask" in e or "public_where" in e:
+        mask = e.get("mask") or []
+        mask = [str(x).strip() for x in (mask if isinstance(mask, list) else [mask]) if str(x).strip()]
+        pw = str(e.get("public_where") or "").strip()
+        hide = [org] if pw and org and org not in pw else []
+        return (pw or where), mask, hide, True
+    if e.get("share") == "anonymize":
+        return "", [], [org] if org else [], False
+    return where, [], [], False
+
+
+def check_sources(doc, page_texts, exp_path, title=""):
+    """경험 은행의 share, mask, public_where와 맞춘다. private이 들어갔거나 가릴 말이 남았으면 InputError.
+    mask에 적은 말은 문서 전체(제목 속성, 모든 쪽)에서 찾고, 소속 낱말은 그 경험의 쪽에서만 찾는다."""
     try:
         data = json.loads(Path(exp_path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         raise InputError(f"experiences.json을 읽지 못했습니다: {e}")
     by = {e.get("id"): e for e in data.get("experiences", []) if isinstance(e, dict)}
-    warns = []
+    warns, masks = [], []
     for i, p in enumerate(doc["pages"], 1):
         fid = p.get("from")
         if not fid:
@@ -678,15 +837,21 @@ def check_sources(doc, page_texts, exp_path):
         if e is None:
             warns.append(f"{i}쪽: 경험 은행에 {fid}가 없습니다")
             continue
-        share = e.get("share", "ok")
-        if share == "private":
+        if e.get("share", "ok") == "private":
             raise InputError(f"{i}쪽: {fid}는 share가 private입니다. 외부에 내는 문서에 쓰지 않습니다")
-        if share == "anonymize":
-            org = (e.get("where") or "").split()
-            if org and len(org[0]) >= 2 and org[0] in page_texts[i - 1]:
-                raise InputError(f"{i}쪽: {fid}는 이름을 가려야 하는 경험인데 「{org[0]}」가 그대로 있습니다")
-            if p.get("figure") or p.get("figures"):
-                warns.append(f"{i}쪽: 이름을 가려야 하는 경험입니다. 화면 속 회사·고객 이름을 mask로 칠했는지 눈으로 확인하세요")
+        shown, mask, hide, structured = share_rules(e)
+        for w in hide:
+            if term_re(w).search(page_texts[i - 1]):
+                instead = f"「{shown}」처럼 public_where대로 바꿔 쓰세요" if structured else "「IT 서비스 회사」처럼 바꿔 쓰세요"
+                raise InputError(f"{i}쪽: {fid}는 소속을 가려야 하는 경험인데 「{w}」가 그대로 있습니다. {instead}")
+        masks += [(m, fid) for m in mask]
+        if (mask or hide) and fig_list(p):
+            warns.append(f"{i}쪽: 가릴 말이 있는 경험입니다. 화면 속 회사·고객·사내 시스템 이름을 그림 mask로 칠했는지 눈으로 확인하세요")
+    for m, fid in masks:
+        rx = term_re(m)
+        where = (["PDF 제목"] if rx.search(title) else []) + [f"{k}쪽" for k, t in enumerate(page_texts, 1) if rx.search(t)]
+        if where:
+            raise InputError(f"{', '.join(where)}: 「{m}」는 {fid}의 mask에 적은 가릴 말입니다. 지우거나 바꿔 쓰세요")
     return warns
 
 
@@ -751,7 +916,8 @@ def print_pdf(chrome, html_path, out, timeout=120):
 def layout_check(chrome, html, tmpdir, timeout=90):
     """점검 스크립트를 넣은 사본을 Chrome에 열고 결과를 받는다. 받지 못하면 None."""
     chk = Path(tmpdir) / "check.html"
-    chk.write_text(html.replace("</body>", f"<script>{CHECK_JS % MIN_FONT_PX}</script></body>"), encoding="utf-8")
+    js = CHECK_JS % {"min": MIN_FONT_PX, "scale": MIN_IMG_SCALE}
+    chk.write_text(html.replace("</body>", f"<script>{js}</script></body>"), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="kg-chrome-") as prof:
         cmd = [chrome, *_flags(prof), "--dump-dom", "--virtual-time-budget=10000", f"--window-size={PW},{PH}",
                chk.resolve().as_uri()]
@@ -763,33 +929,114 @@ def layout_check(chrome, html, tmpdir, timeout=90):
     return json.loads(H.unescape(m.group(1))) if m else None
 
 
+def layout_issues(report):
+    """점검 결과를 「고칠 것」 줄로 바꾼다."""
+    issues = []
+    for r in report or []:
+        n = r["page"]
+        if r.get("over"):
+            issues.append(f'{n}쪽 넘침: ' + " / ".join(r["over"][:3]))
+        for pair in r.get("overlap", [])[:3]:
+            a, _, b = pair.partition(" / ")
+            issues.append(f'{n}쪽 겹침: 「{a}」 부분과 「{b}」 부분이 겹쳐 그려집니다. 글을 덜어 내세요')
+        if r.get("out"):
+            issues.append(f'{n}쪽 밖으로 나가 잘린 글: ' + " / ".join(r["out"][:3]))
+        if r.get("small"):
+            issues.append(f'{n}쪽 {MIN_FONT_PX}px보다 작은 글씨: ' + " / ".join(r["small"][:3]))
+        for s in r.get("scale", []):
+            issues.append(f'{n}쪽 그림 「{s["name"]}」이 원본의 {s["scale"]:.2f}배로 줄어 캡처 속 글씨가 읽히지 않습니다. '
+                          '"wide": true로 넓히거나 crop·zoom으로 좁혀 크게 쓰세요. 사진이면 "photo": true를 붙입니다')
+    return issues
+
+
 def pdf_info(path):
-    """(쪽 수, 제목). pdfinfo가 없으면 쪽 수만 대강 센다."""
+    """(쪽 수, 제목, 만든 사람). pdfinfo가 없으면 쪽 수만 대강 센다."""
     if shutil.which("pdfinfo"):
         r = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True)
         pages = re.search(r"^Pages:\s+(\d+)", r.stdout, re.M)
         title = re.search(r"^Title:\s+(.*)$", r.stdout, re.M)
-        return (int(pages.group(1)) if pages else None), (title.group(1).strip() if title else None)
+        author = re.search(r"^Author:\s+(.*)$", r.stdout, re.M)
+        return ((int(pages.group(1)) if pages else None), (title.group(1).strip() if title else None),
+                (author.group(1).strip() if author else None))
     n = len(re.findall(rb"/Type\s*/Page(?![a-z])", Path(path).read_bytes()))
-    return (n or None), None
+    return (n or None), None, None
+
+
+def _pdf_text(s):
+    return b"<FEFF" + str(s).encode("utf-16-be").hex().upper().encode() + b">"
+
+
+def set_pdf_info(path, title, author):
+    """PDF 정보 사전에 제목(Title)과 만든 사람(Author)을 적는다. Chrome은 제목만 넣고 만든 사람은 넣지 않는다.
+    원본 뒤에 새 정보 사전과 상호 참조표를 덧붙이는 방식(증분 갱신)이라 쪽 내용은 건드리지 않는다.
+    상호 참조표가 스트림인 PDF처럼 알아보지 못하는 구조면 손대지 않고 False를 돌려준다."""
+    data = Path(path).read_bytes()
+    ends = list(re.finditer(rb"startxref\s+(\d+)\s+%%EOF", data))
+    if not ends:
+        return False
+    prev = int(ends[-1].group(1))
+    if data[prev:prev + 4] != b"xref":
+        return False
+    t = data.rfind(b"trailer", prev, ends[-1].start())
+    if t < 0:
+        return False
+    trailer = data[t:ends[-1].start()]
+    size, root = re.search(rb"/Size\s+(\d+)", trailer), re.search(rb"/Root\s+(\d+\s+\d+\s+R)", trailer)
+    if not size or not root:
+        return False
+    ids = re.search(rb"/ID\s*(\[[^\]]*\])", trailer)
+    keep = b""
+    old = re.search(rb"/Info\s+(\d+)\s+(\d+)\s+R", trailer)
+    if old:
+        body = re.search(rb"(?<![0-9])" + old.group(1) + rb"\s+" + old.group(2) + rb"\s+obj\s*<<(.*?)>>\s*endobj", data, re.S)
+        # PDF 문자열에는 \( \) 같은 이스케이프와 한 겹의 짝 맞은 괄호가 들어갈 수 있다(Chrome의 Creator가 그렇다)
+        pstr = rb"\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)"
+        for key in (b"Creator", b"Producer", b"CreationDate", b"ModDate"):
+            m = re.search(rb"/" + key + rb"\s*(" + pstr + rb"|<[0-9A-Fa-f]*>)", body.group(1), re.S) if body else None
+            if m:
+                keep += b" /" + key + b" " + m.group(1)
+    n = int(size.group(1))
+    info = b"/Title " + _pdf_text(title) + (b" /Author " + _pdf_text(author) if author else b"") + keep
+    if not data.endswith(b"\n"):
+        data += b"\n"
+    obj = b"%d 0 obj\n<< %s >>\nendobj\n" % (n, info)
+    xref_at = len(data) + len(obj)
+    tail = (b"xref\n%d 1\n%010d 00000 n \ntrailer\n<< /Size %d /Root %s /Info %d 0 R /Prev %d%s >>\nstartxref\n%d\n%%%%EOF\n"
+            % (n, len(data), n + 1, root.group(1), n, prev, (b" /ID " + ids.group(1)) if ids else b"", xref_at))
+    Path(path).write_bytes(data + obj + tail)
+    return True
+
+
+def doc_author(doc):
+    cover = next((p for p in doc.get("pages", []) if isinstance(p, dict) and p.get("type") == "cover"), {})
+    return str(doc.get("meta", {}).get("author") or cover.get("name") or "").strip()
+
+
+def default_pdf_name(doc):
+    """「<만든 사람>_포트폴리오_<회사>.pdf」. 둘 중 하나라도 없으면 None."""
+    who, company = doc_author(doc), str(doc.get("meta", {}).get("company") or "").strip()
+    if not who or not company:
+        return None
+    safe = lambda s: re.sub(r'[\\/:*?"<>|\s]+', "", s)
+    return f"{safe(who)}_포트폴리오_{safe(company)}.pdf"
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="portfolio.json으로 16:9 포트폴리오 PDF를 만든다")
     ap.add_argument("json", nargs="?", help="portfolio.json")
-    ap.add_argument("-o", "--out", help="만들 PDF 경로")
+    ap.add_argument("-o", "--out", help="만들 PDF 경로나 폴더. 빼거나 폴더를 주면 「<만든 사람>_포트폴리오_<회사>.pdf」")
     ap.add_argument("--html", help="PDF로 바꾸기 전 HTML을 남길 경로")
     ap.add_argument("--text", help="쪽에 보이는 글만 뽑아 남길 경로(문체·숫자·회사 이름 검사용)")
     ap.add_argument("--experiences", help="경험 은행(experiences.json). share 값을 맞춰 본다")
     ap.add_argument("--accent", help="강조색 하나(예: #1F5FBF). portfolio.json의 meta.accent보다 앞선다")
     ap.add_argument("--chrome", help="Chrome 실행 파일 경로")
-    ap.add_argument("--no-check", action="store_true", help="넘침·작은 글씨 자동 점검을 건너뛴다")
+    ap.add_argument("--no-check", action="store_true", help="넘침·겹침·작은 글씨·작게 줄어든 그림 자동 점검을 건너뛴다")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
-    if not a.json or not a.out:
-        ap.error("portfolio.json과 -o out.pdf가 필요합니다")
+    if not a.json:
+        ap.error("portfolio.json이 필요합니다")
     src = Path(a.json)
     try:
         doc = json.loads(src.read_text(encoding="utf-8"))
@@ -799,7 +1046,12 @@ def main(argv=None):
     try:
         res = build(doc, src.resolve().parent, a.accent)
         if a.experiences:
-            res["warnings"] += check_sources(doc, res["page_texts"], a.experiences)
+            res["warnings"] += check_sources(doc, res["page_texts"], a.experiences, res["title"])
+        if not a.out or Path(a.out).is_dir():
+            name = default_pdf_name(doc)
+            if not name:
+                raise InputError("파일 이름을 지으려면 meta.company와 표지 name(또는 meta.author)이 있어야 합니다. 아니면 -o로 경로를 주세요")
+            a.out = str(Path(a.out or src.resolve().parent) / name)
     except InputError as e:
         print(f"입력 오류: {e}", file=sys.stderr)
         return 2
@@ -823,11 +1075,7 @@ def main(argv=None):
             report = layout_check(chrome, res["html"], tmp)
             if report is None:
                 res["warnings"].append("자동 점검 결과를 받지 못했습니다. 썸네일로 넘침을 직접 보세요")
-            for r in report or []:
-                if r["over"]:
-                    issues.append(f'{r["page"]}쪽 넘침: ' + " / ".join(r["over"][:3]))
-                if r["small"]:
-                    issues.append(f'{r["page"]}쪽 {MIN_FONT_PX}px보다 작은 글씨: ' + " / ".join(r["small"][:3]))
+            issues = layout_issues(report)
         out = Path(a.out).resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -835,17 +1083,21 @@ def main(argv=None):
         except RuntimeError as e:
             print(str(e), file=sys.stderr)
             return 3
-    pages, title = pdf_info(out)
+    if not set_pdf_info(out, res["title"], res["author"]):
+        res["warnings"].append("PDF 속성에 만든 사람을 적지 못했습니다(알아보지 못하는 PDF 구조). 제목은 Chrome이 넣은 값입니다")
+    pages, title, author = pdf_info(out)
     size = out.stat().st_size
     print(f"PDF: {out} ({pages or '?'}쪽, {size / 1024 / 1024:.2f}MB, {PW}×{PH}px)")
     print(f"PDF 제목 속성: {title if title is not None else res['title']}")
+    print(f"PDF 만든 사람 속성: {author if author is not None else res['author']}")
     print("지원 사이트의 파일 크기와 쪽 수 한도는 공고나 접수 화면에서 확인하세요.")
     for w in res["warnings"]:
         print(f"경고: {w}")
     for s in issues:
         print(f"고칠 것: {s}")
     if not a.no_check:
-        print("점검: 넘침과 작은 글씨 없음" if not issues else f"점검: {len(issues)}건. 글씨를 줄이지 말고 내용을 덜어 내세요")
+        print("점검: 넘침, 겹침, 작은 글씨, 작게 줄어든 그림 없음" if not issues
+              else f"점검: {len(issues)}건. 글씨를 줄이지 말고 내용을 덜어 내거나 그림을 넓히세요")
     return 1 if issues else 0
 
 
@@ -886,21 +1138,28 @@ def selftest():
         (base / "a.png").write_bytes(_png(40, 20))
         (base / "b.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"></svg>')
         warns = []
-        uri, size, box = load_image({"src": "a.png"}, base, "시험", warns.append)
-        assert uri.startswith("data:image/png;base64,") and tuple(size) == (40, 20) and box == (0, 0, 1, 1)
-        uri, size, _ = load_image({"src": "b.svg"}, base, "시험", warns.append)
-        assert uri.startswith("data:image/svg+xml;base64,") and size == (100.0, 50.0)
+        uri, size, box, nat = load_image({"src": "a.png"}, base, "시험", warns.append)
+        assert uri.startswith("data:image/png;base64,") and tuple(size) == (40, 20) and box == (0, 0, 1, 1) and nat == 40
+        uri, size, _, nat = load_image({"src": "b.svg"}, base, "시험", warns.append)
+        assert uri.startswith("data:image/svg+xml;base64,") and size == (100.0, 50.0) and nat == 100.0
         for bad in ({"src": "b.svg", "mask": [[0, 0, .5, .5]]}, {"src": "없음.png"},
-                    {"src": "https://example.com/a.png"}, {"src": "a.png", "crop": [.5, 0, .2, 1]}):
+                    {"src": "https://example.com/a.png"}, {"src": "a.png", "crop": [.5, 0, .2, 1]},
+                    {"src": "a.png", "crop": [0, 0, 1, 1], "zoom": {"x": .5, "y": .5, "scale": 2}},
+                    {"src": "a.png", "zoom": {"x": .5, "y": .5, "scale": 0.5}}, {"src": "b.svg", "zoom": {"x": .5, "y": .5, "scale": 2}}):
             try:
                 load_image(bad, base, "시험", warns.append)
                 raise AssertionError(f"막아야 할 그림을 받아들였다: {bad}")
             except InputError:
                 pass
+        # [고침 1] zoom은 가운데와 배율로 범위를 정한다. 그림 밖으로 나가면 안쪽으로 민다
+        assert zoom_box({"x": .5, "y": .5, "scale": 2}, "시험") == [.25, .25, .75, .75]
+        assert zoom_box({"x": 0, "y": 1, "scale": 4}, "시험") == [0, .75, .25, 1]
         if _pil():                                   # 잘라 내기와 칠하기는 Pillow가 있을 때만
-            uri, size, box = load_image({"src": "a.png", "crop": [0, 0, .5, 1], "mask": [[0, 0, .1, .1]]},
-                                        base, "시험", warns.append)
-            assert tuple(size) == (20, 20) and box == (0, 0, .5, 1)
+            uri, size, box, nat = load_image({"src": "a.png", "crop": [0, 0, .5, 1], "mask": [[0, 0, .1, .1]]},
+                                             base, "시험", warns.append)
+            assert tuple(size) == (20, 20) and box == (0, 0, .5, 1) and nat == 20
+            _, size, box, nat = load_image({"src": "a.png", "zoom": {"x": .25, "y": .5, "scale": 2}}, base, "시험", warns.append)
+            assert tuple(size) == (20, 10) and box == (0, .25, .5, .75) and nat == 20
         # 쪽 만들기
         doc = {"meta": {"company": "가나게임즈", "role": "사업PM", "accent": "#0E6B5C"}, "pages": [
             {"type": "cover", "headline": "첫 줄\n**강조**", "name": "홍길동", "contents": [{"head": "가", "line": "나"}]},
@@ -952,9 +1211,121 @@ def selftest():
         except InputError as e:
             assert "다라소프트" in str(e)
         assert any("mask" in x for x in check_sources(doc, res["page_texts"], exp))
+        # [고침 3] mask와 public_where. 두 칸이 있으면 share_note 대신 이 칸만 따른다
+        assert term_re("GNA").search("GNA는 쓰지") and not term_re("GNA").search("GNAX") and term_re("사내 도구").search("사내도구")
+        assert share_rules({"where": "다라소프트 영업지원팀 인턴", "share": "anonymize"}) == ("", [], ["다라소프트"], False)
+        assert share_rules({"where": "다라소프트 영업지원팀 인턴", "share": "anonymize", "mask": ["사아은행"]}) == \
+            ("다라소프트 영업지원팀 인턴", ["사아은행"], [], True)
+        assert share_rules({"where": "다라소프트 영업지원팀 인턴", "share": "anonymize", "public_where": "IT 서비스 회사 인턴"}) == \
+            ("IT 서비스 회사 인턴", [], ["다라소프트"], True)
+        assert share_rules({"where": "가나대학교 사진 동아리", "share": "ok"}) == ("가나대학교 사진 동아리", [], [], False)
+        exp.write_text(json.dumps({"experiences": [{"id": "exp-a", "where": "다라소프트 영업지원팀 인턴", "share": "anonymize",
+                                                    "share_note": "회사 이름은 써도 된다", "mask": ["사아은행", "주간보고 봇"],
+                                                    "public_where": ""}]}, ensure_ascii=False))
+        assert check_sources(doc, leaked, exp) is not None            # 회사 이름은 써도 된다(public_where가 비어 있음)
+        for k, add in ((0, "사아은행 담당자와"), (3, "주간보고봇으로")):  # 가릴 말은 다른 쪽(표지, 사업 흐름)에 있어도 잡는다
+            bad = list(res["page_texts"])
+            bad[k] += "\n" + add
+            try:
+                check_sources(doc, bad, exp)
+                raise AssertionError(f"mask를 놓쳤다: {add}")
+            except InputError as e:
+                assert f"{k + 1}쪽" in str(e) and "mask" in str(e), str(e)
+        try:
+            check_sources(doc, res["page_texts"], exp, title="사아은행 포트폴리오")
+            raise AssertionError("PDF 제목의 mask를 놓쳤다")
+        except InputError as e:
+            assert "PDF 제목" in str(e)
+        exp.write_text(json.dumps({"experiences": [{"id": "exp-a", "where": "다라소프트 영업지원팀 인턴", "share": "ok",
+                                                    "public_where": "IT 서비스 회사 인턴"}]}, ensure_ascii=False))
+        try:
+            check_sources(doc, leaked, exp)
+            raise AssertionError("public_where가 있는데 회사 이름을 놓쳤다")
+        except InputError as e:
+            assert "IT 서비스 회사 인턴" in str(e)
+        # [고침 1] 넓은 그림과 그림 옵션
+        (base / "wide.png").write_bytes(_png(2000, 200))
+        ex = dict(doc["pages"][2], id=None, title="넓게 놓았습니다", figure={"src": "wide.png", "caption": "넓힌 그림", "wide": True})
+        h_wide = build(dict(doc, pages=[ex]), base)["html"]
+        assert 'class="pg ex wd"' in h_wide and 'class="four two"' in h_wide and 'class="figs wide"' in h_wide
+        assert 'data-nat="2000"' in h_wide and 'preserveAspectRatio="xMinYMin meet"' in h_wide
+        assert h_wide.index('class="row"') < h_wide.index('class="figs wide"')        # 기본은 글 아래
+        h_top = build(dict(doc, pages=[dict(ex, figure=dict(ex["figure"], place="above"))]), base)["html"]
+        assert h_top.index('class="figs wide"') < h_top.index('class="row"')
+        two = dict(ex, figure=None, figures=[ex["figure"], {"src": "a.png", "caption": "옆 그림"}])
+        h_two = build(dict(doc, pages=[two]), base)["html"]
+        assert 'class="four two"' not in h_two and '<div class="row"><div class="four">' in h_two
+        prob = {"type": "company_problem", "title": "첫 화면 밖에 있습니다", "note": "직접 봤습니다", "observations": ["하나"],
+                "figure": {"src": "wide.png", "wide": True, "photo": True}}
+        h_prob = build(dict(doc, pages=[prob]), base)["html"]
+        assert 'class="pg pr wd"' in h_prob and 'data-photo="1"' in h_prob
+        w = validate(dict(doc, pages=[dict(ex, figure={"src": "wide.png", "zoon": 2, "place": "above"})]))
+        assert any("zoon" in x for x in w) and any("wide 그림에만" in x for x in w)
+        try:
+            build(dict(doc, pages=[dict(ex, figure=dict(ex["figure"], place="left"))]), base)
+            raise AssertionError("place 오타를 받아들였다")
+        except InputError as e:
+            assert "place" in str(e)
+        # [고침 5] 파일 이름과 PDF 속성
+        assert doc_author(doc) == "홍길동" and default_pdf_name(doc) == "홍길동_포트폴리오_가나게임즈.pdf"
+        assert doc_author(dict(doc, meta=dict(doc["meta"], author="Hong Gildong"))) == "Hong Gildong"
+        assert default_pdf_name({"meta": {}, "pages": doc["pages"]}) is None
+        assert res["author"] == "홍길동" and '<meta name="author" content="홍길동">' in h
+        pdf = base / "mini.pdf"
+        pdf.write_bytes(_mini_pdf())
+        assert set_pdf_info(pdf, "홍길동 포트폴리오 — 가나게임즈", "홍길동")
+        data = pdf.read_bytes()
+        x = int(re.findall(rb"startxref\s+(\d+)", data)[-1])
+        assert data[x:x + 4] == b"xref" and b"/Info 5 0 R" in data[x:] and b"/Prev " in data[x:]
+        new = data[data.rfind(b"5 0 obj"):]
+        assert _pdf_text("홍길동") in data and b"/Producer (test)" in new and b"/Creator (Moz \\(Mac\\) x)" in new, new
+        if shutil.which("pdfinfo"):
+            pages, title, author = pdf_info(pdf)
+            assert (pages, title, author) == (1, "홍길동 포트폴리오 — 가나게임즈", "홍길동"), (pages, title, author)
+            err = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True).stderr
+            assert "Error" not in err, err
+        (base / "junk.pdf").write_bytes(b"%PDF-1.7\n")
+        assert set_pdf_info(base / "junk.pdf", "가", "나") is False
+        # [고침 1, 2] 배치 점검: 겹침, 쪽 밖, 작게 줄어든 그림. Chrome이 있어야 한다
+        assert layout_issues([{"page": 4, "over": [], "overlap": ["본문 / 각주"], "out": [], "small": [],
+                               "scale": [{"name": "메일", "scale": 0.31}]}]) == [
+            "4쪽 겹침: 「본문」 부분과 「각주」 부분이 겹쳐 그려집니다. 글을 덜어 내세요",
+            '4쪽 그림 「메일」이 원본의 0.31배로 줄어 캡처 속 글씨가 읽히지 않습니다. "wide": true로 넓히거나 '
+            'crop·zoom으로 좁혀 크게 쓰세요. 사진이면 "photo": true를 붙입니다']
+        chrome = find_chrome()
+        if chrome:
+            narrow = dict(ex, figure={"src": "wide.png", "caption": "좁은 칸"})
+            photo = dict(ex, figure={"src": "wide.png", "caption": "사진", "photo": True})
+            full = build(dict(doc, pages=doc["pages"] + [narrow, ex, photo]), base)["html"]
+            lis = "".join(f"<li>{n}째 줄은 칸 높이를 넘겨 아래 각주 위에 그려집니다</li>" for n in "첫둘셋넷다섯")
+            overlap = (f'<section class="pg ex"><div class="frame chk"><div class="hd"><span class="tag">시험</span></div>'
+                       f'<h2 class="t">겹침을 일부러 만든 쪽입니다</h2><div class="bd" style="flex:none;height:60px">'
+                       f'<div class="four"><ul>{lis}</ul></div></div><p class="note">이 각주 위로 본문이 넘칩니다</p></div></section>')
+            report = layout_check(chrome, full.replace("</body>", overlap + "</body>"), tmp)
+            assert report and len(report) == 10, report
+            for r in report[:6] + [report[7], report[8]]:   # 본보기 쪽, 넓힌 그림, 사진은 깨끗하다
+                assert not layout_issues([r]), r
+            assert [s["name"] for s in report[6]["scale"]] == ["좁은 칸"] and report[6]["scale"][0]["scale"] < 0.5, report[6]
+            assert report[9]["overlap"] and not report[9]["over"], report[9]   # 틀 안이라 넘침으로는 못 잡던 겹침
+        else:
+            print("Chrome이 없어 배치 점검 시험은 건너뜀")
     assert find_chrome("/없는/경로/chrome") is None
     print("selftest ok")
     return 0
+
+
+def _mini_pdf():
+    """쪽 하나짜리 PDF(상호 참조표가 표 형식). PDF 속성 고치기 시험에 쓴다."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            b"<< /Title (old) /Producer (test) /Creator (Moz \\(Mac\\) x) >>"]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, o)
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R /Info 4 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
 
 
 if __name__ == "__main__":

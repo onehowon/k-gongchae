@@ -8,7 +8,8 @@
 board_data.json은 board_sync.py가 회사 폴더의 공고 메타로 만든다. 손으로 고치지 않는다.
 - title:   보드 제목(없으면 「공채 보드」)
 - todo:    써야 할 공고. co · title · due("YYYY-MM-DD HH:MM", "YYYY-MM-DD", "상시") · prep(준비 상태) · href · t(트랙)
-- pending: 제출한 공고. co · title · sent("MM.DD") · next(짧은 메모) · href · t · flow("단계|done/now/todo/out,...")
+           · apply(지원하는 곳 주소, 선택) · qual(「확인 필요 (이유)」, 선택. 공고 이름 아래에 보인다)
+- pending: 제출한 공고. co · title · sent("MM.DD") · next(짧은 메모) · href · apply · t · flow("단계|done/now/todo/out,...")
 - failed:  끝난 공고. co · title · stage(어디서 끝났는지) · when("MM.DD", 선택)
   stage에 「불참」, 「포기」, 「미통보」가 들어가면 「에서 탈락」을 붙이지 않는다.
   stage에 「예선」이 들어가면 서류 전형이 없는 대회로 보고 서류 통계에서 뺀다.
@@ -118,6 +119,11 @@ def go(href, label="공고 ↗"):
     return f'<a class="go" href="{e(href)}" target="_blank" rel="noopener">{label}</a>' if href else ""
 
 
+def links(r):
+    """원문 공고와 지원하는 곳. 지원 주소가 없으면 공고 하나만."""
+    return go(r.get("href", "")) + go(r.get("apply", ""), "지원 ↗")
+
+
 def segs(r):
     return [seg.split("|") for seg in r["flow"].split(",")]
 
@@ -187,14 +193,16 @@ def render(D, today, css):
     for r in todo:
         d, tm = parse_due(r["due"])
         date = f"<b>{fmt(d, tm)}</b>" if d else '<b>상시</b><br><span class="sm">채용 시 마감</span>'
-        rows += (f'<tr data-d="{d.isoformat() if d else ""}" data-t="{e(r.get("t", ""))}"><td class="date">{date}</td><td></td>'
-                 f'<td class="co">{e(r["co"])}</td><td class="title">{e(r["title"])}<div class="flow">{prep_html(r["prep"])}</div></td>'
-                 f'<td class="track">{e(r.get("t", ""))}</td><td>{go(r.get("href", ""))}</td></tr>')
+        qual = f'<span class="flag">자격 {e(r["qual"])}</span>' if r.get("qual") else ""
+        rows += (f'<tr data-d="{d.isoformat() if d else ""}" data-t="{e(r.get("t", ""))}"><td class="date">{date}</td><td class="dd"></td>'
+                 f'<td class="co">{e(r["co"])}</td><td class="title">{e(r["title"])}{qual}<div class="flow">{prep_html(r["prep"])}</div></td>'
+                 f'<td class="track">{e(r.get("t", ""))}</td><td class="links">{links(r)}</td></tr>')
     prow = ""
     for r in pend:
         nx = f'<span class="sm"> · {e(r["next"])}</span>' if r.get("next") else ""
         prow += (f'<tr data-t="{e(r.get("t", ""))}" data-flow="{e(r["flow"])}"><td class="date"><b>{e(r["sent"])}</b><br><span class="sm">제출</span></td>'
-                 f'<td class="co">{e(r["co"])}</td><td class="title">{e(r["title"])}{nx}</td><td class="track">{e(r.get("t", ""))}</td><td>{go(r.get("href", ""))}</td></tr>')
+                 f'<td class="co">{e(r["co"])}</td><td class="title">{e(r["title"])}{nx}</td><td class="track">{e(r.get("t", ""))}</td>'
+                 f'<td class="links">{links(r)}</td></tr>')
     frow = "".join(f'<p><b>{e(r["co"])}</b> {e(r["title"])} <span class="sm">· {e(r["stage"])}</span></p>' for r in fail)
 
     # 지원 통계: 결과 대기 중 첫 단계가 done인 것과 서류 다음 단계에서 끝난 것을 서류 합격으로 센다.
@@ -266,12 +274,12 @@ details.log .body p{{break-inside:avoid}}
 </div>
 <section>
   <h2>써야 할 공고 <span class="n">{len(todo)}건 · 마감 빠른 순</span></h2>
-  <div class="scroll"><table><thead><tr><th>마감</th><th>남은 날</th><th>회사</th><th>공고 · 준비</th><th>트랙</th><th>지원</th></tr></thead>
+  <div class="scroll"><table class="stack"><thead><tr><th>마감</th><th>남은 날</th><th>회사</th><th>공고 · 준비</th><th>트랙</th><th>링크</th></tr></thead>
   <tbody id="rows">{rows}</tbody></table></div>
 </section>
 <section>
   <h2>결과 대기 <span class="n">{len(pend)}건 · 최근 제출 순</span></h2>
-  <div class="scroll tblp"><table><thead><tr><th>제출</th><th>회사</th><th>공고 · 전형</th><th>트랙</th><th>공고</th></tr></thead>
+  <div class="scroll tblp"><table class="stack"><thead><tr><th>제출</th><th>회사</th><th>공고 · 전형</th><th>트랙</th><th>링크</th></tr></thead>
   <tbody id="prows">{prow}</tbody></table></div>
 </section>
 <details class="log"><summary>끝난 지원 {len(fail)}건</summary><div class="body">{frow}</div></details>
@@ -357,6 +365,16 @@ def selftest():
     assert counts == (3, 2, 4) and page.startswith("<!doctype html>") and "2026 하반기 공채 보드" in page
     assert "서류 전형이 없는 대회 1건은 서류 통계에서 뺐습니다." in page
     assert "면접 불참</span>" in page and "1차 면접에서 탈락" in page
+
+    # 지원 주소와 자격 표시
+    D, _ = normalize({"todo": [{"co": "가나전자", "title": "상품기획", "due": "2026-10-20", "href": "https://example.com/p",
+                                "apply": "https://example.com/apply?a=1&b=2", "qual": "확인 필요 (경력 <1년> 조건)"},
+                               {"co": "마바테크", "title": "IT 기획", "due": "상시"}],
+                      "pending": [{"co": "사아은행", "title": "디지털", "apply": "https://example.com/apply/9"}]})
+    page, _ = render(D, T, css)
+    assert page.count("지원 ↗") == 2 and 'href="https://example.com/apply?a=1&amp;b=2"' in page
+    assert '<span class="flag">자격 확인 필요 (경력 &lt;1년&gt; 조건)</span>' in page and page.count('class="flag"') == 1
+    assert page.count('<table class="stack">') == 2 and page.count('<td class="dd"></td>') == 2
 
     # 빠진 칸은 기본값을 넣고 알린다(KeyError로 멈추지 않는다)
     D, notes = normalize({"todo": [{"co": "가나전자", "due": "2026-10-20"}],

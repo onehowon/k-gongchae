@@ -5,7 +5,7 @@
  "email": "gildong@example.com",
  "address": "",
  "education": [
-  {"school": "가나대학교", "major": "경영정보학", "degree": "학사",
+  {"school": "가나대학교", "major": "경영정보학", "degree": "학사", "double_major": "", "minor": "통계학",
    "from": "2019.03", "to": "2025.02", "status": "졸업", "gpa": "3.7", "gpa_max": "4.5"}
  ],
  "career": [
@@ -15,14 +15,19 @@
   {"name": "정보처리기사", "issuer": "한국산업인력공단", "date": "2024.06", "number": ""}
  ],
  "languages": [
-  {"test": "TOEIC", "score": "850", "date": "2024.10"}
+  {"test": "TOEIC", "score": "850", "date": "2024.10"},
+  {"test": "OPIc", "score": "", "level": "IM2", "date": "2024.11"}
  ],
- "military": {"status": "군필", "branch": "육군", "from": "2020.05", "to": "2021.11"},
+ "military": {"status": "군필", "branch": "육군", "rank": "병장", "from": "2020.05", "to": "2021.11"},
  "awards": [
   {"name": "창업 아이디어 경진대회 우수상", "org": "가나대학교", "date": "2023.11"}
  ],
  "activities": [
   {"name": "사진 동아리", "org": "가나대학교", "from": "2022.03", "to": "2023.02", "desc": "정기 전시 홍보 담당"}
  ],
+ "training": [
+  {"name": "데이터 분석 실무 과정", "org": "가나교육원", "from": "2024.07", "to": "2024.08", "hours": "120"}
+ ],
+ "skills": {"OA": ["Excel", "PowerPoint"], "데이터": ["SQL"]},
  "links": {"github": "https://github.com/example", "portfolio": ""}
 }

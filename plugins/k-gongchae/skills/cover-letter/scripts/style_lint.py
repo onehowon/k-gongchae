@@ -13,25 +13,33 @@
 
 읽는 파일: .md .txt(그대로), .html .htm(태그를 지우고). 마크다운의 코드 블록(```)과 `인라인 코드`,
 제목 줄(#)과 표 줄(|)은 보지 않는다. 자기소개서 파일의 제목 줄은 회사가 쓴 문항이기 때문이다.
+답 코드 블록: 자기소개서 답 본문을 코드 블록에 넣는 형식이 있어서, 파일 이름에 「자소서」가 들어 있거나
+--fenced를 주면 이름 없는 코드 블록(```)과 ```text, ```plain 블록 안의 글도 검사한다.
+```python처럼 언어 이름이 붙은 코드 블록은 이때도 보지 않는다.
 
 출력: 파일:줄:규칙:발췌. 끝에 건수를 적는다.
 
 사용
-  python3 -I style_lint.py <파일...> [--strict] [--skip 번역투,메모체] [--noun-run 4]
+  python3 -I style_lint.py <파일...> [--strict] [--skip 번역투,메모체] [--noun-run 4] [--fenced]
   python3 -I style_lint.py --selftest
 
 종료 코드: 0 깨끗함, 1 오류 발견(경고는 --strict일 때만 1), 2 입력 오류.
 """
 import argparse
 import html
+import os
 import re
 import sys
 
 ERROR_RULES = ("화살표", "등호", "번역투", "메모체")
+FENCE_RE = re.compile(r"\s*(`{3,}|~{3,})(.*)$")
+ANSWER_TAGS = ("", "text", "plain", "plaintext", "txt")   # 답 본문으로 보는 코드 블록 이름
+ANSWER_FILE = "자소서"                                     # 파일 이름에 이 말이 있으면 답 코드 블록을 검사한다
 WARN_RULES = ("명사쌓기", "AI상투어")
 
 ARROW_RE = re.compile(r"→|⟶|➔|➜|➡|⇒|->|=>")
 EQ_RE = re.compile(r"(?<![=!<>])[=＝](?![=>])")
+URL_RE = re.compile(r"(?:https?://|www\.)[^\s)>\]」]+")
 # (정규식, 고치는 방향, 경고로만 셀지)
 TRANSLATIONESE = [
     (re.compile(r"에\s*있어서?(?=[\s,.]|$)"), "「~에서」나 「~할 때」로", True),
@@ -150,8 +158,22 @@ def noun_runs(line, min_run):
     return out
 
 
-def visible_lines(path, raw):
-    """검사할 줄 목록 [(줄 번호, 글)]. 코드와 제목, 표는 뺀다."""
+def fence_open(line):
+    """코드 블록을 여는 줄이면 (표시, 이름), 아니면 None. 이름은 ```text의 text처럼 소문자로."""
+    m = FENCE_RE.match(line)
+    if not m or (m.group(1)[0] == "`" and "`" in m.group(2)):
+        return None
+    info = m.group(2).split()
+    return m.group(1), (info[0].lower() if info else "")
+
+
+def fence_close(line, mark):
+    s = line.strip()
+    return len(s) >= len(mark) and set(s) == {mark[0]}
+
+
+def visible_lines(path, raw, fenced=False):
+    """검사할 줄 목록 [(줄 번호, 글)]. 코드와 제목, 표는 뺀다. fenced면 답 코드 블록 안은 본다."""
     raw = raw.replace("\r\n", "\n").replace("\r", "\n")
     blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
     low = path.lower()
@@ -161,14 +183,17 @@ def visible_lines(path, raw):
         raw = re.sub(r"<[^>]*>", blank, raw)
         return [(i, html.unescape(l)) for i, l in enumerate(raw.split("\n"), 1)]
     raw = re.sub(r"<!--.*?-->", blank, raw, flags=re.S)
-    out, fence = [], None
+    out, fence, answer = [], None, False
     for i, line in enumerate(raw.split("\n"), 1):
-        m = re.match(r"\s*(```+|~~~+)", line)
-        if m:
-            mark = m.group(1)[:3]
-            fence = None if fence == mark else (fence or mark)
-            continue
         if fence:
+            if fence_close(line, fence):
+                fence = None
+            elif answer:
+                out.append((i, line))     # 붙여 넣을 답 그대로. 「`」도 글자로 본다
+            continue
+        opened = fence_open(line)
+        if opened:
+            fence, answer = opened[0], fenced and opened[1] in ANSWER_TAGS
             continue
         s = line.strip()
         if s.startswith("#") or s.startswith("|"):
@@ -189,7 +214,10 @@ def check_line(line, min_run=4):
     out = []
     for m in ARROW_RE.finditer(line):
         out.append(("화살표", excerpt(line, m.start(), m.end()), False))
+    urls = [u.span() for u in URL_RE.finditer(line)]  # 주소 속 「=」(쿼리 문자열)은 문장이 아니다
     for m in EQ_RE.finditer(line):
+        if any(a <= m.start() < b for a, b in urls):
+            continue
         out.append(("등호", excerpt(line, m.start(), m.end()), False))
     for rx, fix, weak in TRANSLATIONESE:
         for m in rx.finditer(line):
@@ -207,15 +235,17 @@ def check_line(line, min_run=4):
     return out
 
 
-def lint_file(path, min_run=4, skip=()):
+def lint_file(path, min_run=4, skip=(), fenced=False):
+    """fenced가 아니어도 파일 이름에 「자소서」가 있으면 답 코드 블록을 검사한다."""
     with open(path, "rb") as f:
         data = f.read()
     try:
         raw = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raw = data.decode("cp949")
+    fenced = fenced or ANSWER_FILE in os.path.basename(path)
     found = []
-    for n, line in visible_lines(path, raw):
+    for n, line in visible_lines(path, raw, fenced):
         for rule, ex, warn in check_line(line, min_run):
             if rule not in skip:
                 found.append((n, rule, ex, warn))
@@ -230,6 +260,8 @@ def main(argv=None):
     ap.add_argument("--strict", action="store_true", help="경고(명사쌓기, AI상투어)도 실패로 센다")
     ap.add_argument("--skip", default="", help="끌 규칙 이름, 쉼표로 구분(예: 번역투,메모체)")
     ap.add_argument("--noun-run", type=int, default=4, help="명사쌓기로 볼 최소 개수(기본 4)")
+    ap.add_argument("--fenced", action="store_true",
+                    help="이름 없는 코드 블록과 ```text, ```plain 안의 글도 검사한다(파일 이름에 「자소서」가 있으면 저절로)")
     ap.add_argument("--selftest", action="store_true", help="내장 시험을 돌린다")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -245,7 +277,7 @@ def main(argv=None):
     n_err = n_warn = 0
     for path in a.files:
         try:
-            found = lint_file(path, a.noun_run, skip)
+            found = lint_file(path, a.noun_run, skip, a.fenced)
         except (OSError, UnicodeDecodeError) as e:
             print("%s: 읽지 못했습니다 (%s)" % (path, e), file=sys.stderr)
             return 2
@@ -275,6 +307,7 @@ def selftest():
     assert rules("문의가 줄었다 -> 좋았다") == ["화살표"]
     assert rules("가설 ⇒ 검증") == ["화살표"]
     assert rules("결과 = 성공이었다") == ["등호"]
+    assert rules("공고 주소는 https://example.com/jobs?id=3&page=1 입니다") == []
     assert rules("조건은 a == b 입니다") == []
     assert rules("x >= 3 일 때 멈춥니다") == []
     assert rules("no korean -> here") == []
@@ -341,6 +374,20 @@ def selftest():
     got = lint_file(p)
     assert got == [(8, "번역투", got[0][2], False)], got
     assert lint_file(p, skip={"번역투"}) == []
+    # 답 코드 블록: 파일 이름에 「자소서」가 있거나 --fenced면 본다. 언어 이름이 붙은 블록은 늘 건너뛴다
+    essay = ("## 1. 지원 동기\n> 제한 700자\n\n```\n설문을 통해 확인했습니다.\n```\n\n"
+             "```text\n결과 = 성공이었다\n```\n~~~plain\n가설 ⇒ 검증\n```\n~~~\n"
+             "```python\nx = a -> b  # 설문을 통해\n```\n그 뒤 문단은 `코드 -> 글`로 둡니다.\n")
+    p4, p5 = os.path.join(d, "03_자소서.md"), os.path.join(d, "notes.md")
+    for path in (p4, p5):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(essay)
+    want = [(5, "번역투"), (9, "등호"), (12, "화살표")]
+    assert [(n, r) for n, r, _, _ in lint_file(p4)] == want, lint_file(p4)
+    assert lint_file(p5) == []
+    assert [(n, r) for n, r, _, _ in lint_file(p5, fenced=True)] == want
+    assert fence_open("```Text 메모") == ("```", "text") and fence_open("```a```") is None
+    assert fence_close("````", "```") and not fence_close("``", "```")
     p2 = os.path.join(d, "b.html")
     with open(p2, "w", encoding="utf-8") as f:
         f.write("<html><head><style>a{b:c}</style><script>if(a=>b){}</script></head>\n"
@@ -357,6 +404,7 @@ def selftest():
         assert main([p3]) == 0
         assert main([p3, "--strict"]) == 1
         assert main([p, "--skip", "번역투"]) == 0
+        assert main([p5]) == 0 and main([p5, "--fenced"]) == 1 and main([p4]) == 1
     with contextlib.redirect_stderr(io.StringIO()):
         assert main([os.path.join(d, "없음.md")]) == 2
 

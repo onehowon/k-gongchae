@@ -1,9 +1,14 @@
 {
- "last_scan": "2026-01-05T12:00",
+ "note": "작업 폴더의 _공통/scan_state.json 예시. 출처 이름은 sources.json의 name과 같다. 값은 scan_source.py가 찍은 next를 옮긴 것이고, 시각은 한국 시각이다.",
+ "last_scan": "2026-01-05T12:00:00+09:00",
  "sources": {
-  "예시 회사 (Greenhouse)": {"seen_ids": [1234567, 1234568]},
-  "예시 회사 (recruiter.co.kr)": {"last_id": 270000},
+  "가나전자 (Greenhouse)": {"last_time": "2026-01-05T09:41:26+09:00", "max_id": 1234568},
+  "다라소프트 (Lever)": {"last_time": "2026-01-05T10:02:00+09:00"},
+  "마바테크 (recruiter.co.kr)": {"last_id": 270000, "last_career_id": 130000},
+  "예시 채용 정보 사이트 (sitemap)": {"last_time": "2026-01-05T11:58:00+09:00", "last_id": 360000},
+  "예시 채용 정보 사이트 (채용 목록)": {"last_id": 360120},
   "예시 채용 정보 사이트 (번호형)": {"last_id": 360000, "retry_once": [359990, 359995]},
-  "예시 채용 정보 사이트 (sitemap)": {"last_time": "2026-01-05T11:58:00+09:00"}
+  "사아은행 (공개 JSON API)": {"last_time": "2026-01-05T11:30:00+09:00", "last_id": 52011},
+  "카타물산 (채용 페이지)": {"prev_copy": "채용/.scan_raw/0105/카타물산/home.html"}
  }
 }

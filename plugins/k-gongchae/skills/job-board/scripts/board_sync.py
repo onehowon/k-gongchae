@@ -17,7 +17,9 @@
 - 메타가 없으면 폴더 이름 끝의 (탈락), (합격), (불참)으로 결과를 짐작하고 경고한다.
 
 메타
-  회사 공고 링크 마감 트랙 고용형태 상태 준비 제출일 단계 다음 결과 끝난 단계
+  회사 공고 링크 지원 마감 트랙 고용형태 상태 준비 자격 제출일 단계 다음 결과 끝난 단계
+  지원  지원하는 곳의 주소. 원문을 받은 곳(링크)과 다를 때만 쓴다(선택)
+  자격  「확인 필요 (짧은 이유)」. 지원 자격이 profile과 어긋나거나 알 수 없을 때(선택). 보드의 공고 이름 아래에 보인다
   상태  준비, 제출, 진행, 끝
   준비  시작 전, 초안, 서류 완성 (상태가 준비일 때)
   결과  최종 합격, 탈락, 포기·불참, 미통보 (상태가 끝일 때. 「합격」, 「포기」, 「불참」도 받는다)
@@ -42,7 +44,8 @@ import sys
 from pathlib import Path
 
 POSTING_FILES = ("00_공고원문.md", "00_공고.md")
-KEYS = ("회사", "공고", "링크", "마감", "트랙", "고용형태", "상태", "준비", "제출일", "단계", "다음", "결과", "끝난 단계")
+KEYS = ("회사", "공고", "링크", "지원", "마감", "트랙", "고용형태", "상태", "준비", "자격", "제출일", "단계", "다음", "결과",
+        "끝난 단계")
 STATES = ("준비", "제출", "진행", "끝")
 PREPS = ("시작 전", "초안", "서류 완성")
 RESULTS = ("최종 합격", "탈락", "포기·불참", "미통보")
@@ -218,6 +221,7 @@ def load_posting(root, co_dir, post_dir, path, now, issues):
 
     co_name = strip_suffix(co_dir.name)[0]
     P = {"dir": where, "co": meta.get("회사", ""), "title": meta.get("공고", ""), "href": meta.get("링크", ""),
+         "apply": meta.get("지원", ""), "qual": meta.get("자격", ""),
          "t": meta.get("트랙", ""), "kind": meta.get("고용형태", ""), "next": meta.get("다음", ""),
          "due": "", "due_date": None, "due_time": None, "sent": None, "steps": [], "prep": "",
          "state": meta.get("상태", ""), "result": "", "end_stage": meta.get("끝난 단계", "").strip()}
@@ -229,8 +233,9 @@ def load_posting(root, co_dir, post_dir, path, now, issues):
         P["title"] = folder_title(post_dir.name) if post_dir != co_dir else "(공고 이름 없음)"
         if not guessed:
             note("경고", f"공고가 없어 폴더 이름에서 따왔습니다: 「{P['title']}」")
-    if P["href"] and not re.fullmatch(r"https?://\S+", P["href"]):
-        note("경고", f"링크가 http로 시작하는 주소가 아닙니다: 「{P['href']}」")
+    for key, name in (("href", "링크가"), ("apply", "지원 주소가")):
+        if P[key] and not re.fullmatch(r"https?://\S+", P[key]):
+            note("경고", f"{name} http로 시작하는 주소가 아닙니다: 「{P[key]}」")
 
     # 상태와 결과
     if guessed:
@@ -359,8 +364,10 @@ def make_board(posts, title):
     todo, pend, fail = [], [], []
     for P in posts:
         base = {"co": P["co"], "title": P["title"], "href": P["href"], "t": P["t"], "dir": P["dir"]}
+        if P["apply"]:
+            base["apply"] = P["apply"]
         if P["state"] == "준비":
-            todo.append(dict(base, due=P["due"], prep=P["prep"]))
+            todo.append(dict(base, due=P["due"], prep=P["prep"], **({"qual": P["qual"]} if P["qual"] else {})))
         elif P["state"] in ("제출", "진행") or P["result"] == "최종 합격":
             pend.append(dict(base, sent=mmdd(P["sent"]), next=P["next"], flow=flow_text(P["steps"]), _d=P["sent"]))
         elif not not_sent(P):
@@ -558,8 +565,9 @@ def selftest():
             ".git/00_공고원문.md": meta_md(상태="준비"),
             "가나전자/00_회사_공통.md": "회사 공통 자료",
             "가나전자/1_상품기획_1220/00_공고원문.md": meta_md(
-                회사="가나전자", 공고="상품기획 신입", 링크="https://example.com/1#apply", 마감="2026-12-20 17:00  # 공고 기준",
-                트랙="대기업", 고용형태="정규직", 상태="준비", 준비="초안"),
+                회사="가나전자", 공고="상품기획 신입", 링크="https://example.com/1#apply", 지원="https://example.com/apply/1",
+                마감="2026-12-20 17:00  # 공고 기준", 트랙="대기업", 고용형태="정규직", 상태="준비", 준비="초안",
+                자격="확인 필요 (사이트 표시는 경력, 본문은 신입)"),
             "가나전자/2_마케팅_1031/00_공고원문.md": meta_md(
                 회사="가나전자", 공고="마케팅", 링크="https://example.com/2", 마감="2026-10-31", 트랙="대기업",
                 고용형태="정규직", 상태="끝", 제출일="2026-10-30", 결과="탈락", 끝난_단계="서류"),
@@ -573,7 +581,7 @@ def selftest():
                 고용형태="정규직", 상태="진행", 제출일="2026-11-08", 단계="서류|done, 1차 면접|now, 최종 면접|todo",
                 다음="1차 면접 12.11 14:00"),
             "마바테크/2_데이터_1130/00_공고원문.md": meta_md(
-                회사="마바테크", 공고="데이터 분석", 마감="2026-11-30", 상태="준비", 준비="시작 전"),
+                회사="마바테크", 공고="데이터 분석", 마감="2026-11-30", 상태="준비", 준비="시작 전", 지원="careers/apply"),
             "마바테크/3_기획_1201/00_공고원문.md": meta_md(회사="마바테크", 공고="기획", 상태="대기"),
             "마바테크/4_운영_1203/00_공고원문.md": meta_md(
                 회사="마바테크", 공고="운영", 마감="2026-12-03", 상태="끝", 결과="포기", 끝난_단계="제출 전"),
@@ -581,7 +589,7 @@ def selftest():
                 회사="마바테크", 공고="오늘 마감", 마감="2026-12-05 24:00", 상태="준비", 준비="서류 완성"),
             "사아은행/1_디지털_1128/00_공고원문.md": meta_md(
                 회사="사아은행", 공고="디지털 기획", 마감="2026-11-28", 트랙="대기업", 고용형태="정규직",
-                상태="제출", 제출일="2026-11-27"),
+                상태="제출", 제출일="2026-11-27", 지원="https://example.com/apply/9"),
             "사아은행/2_AI_1015/00_공고원문.md": meta_md(
                 회사="사아은행", 공고="AI 기획", 마감="2026-10-15", 트랙="IT·AI", 고용형태="채용연계형 인턴",
                 상태="끝", 제출일="2026-10-14", 단계="서류|done, 1차 면접|done", 결과="미통보", 끝난_단계="1차 면접"),
@@ -615,6 +623,10 @@ def selftest():
                         ("가나전자", "상품기획 신입", "2026-12-20 17:00", "초안"),
                         ("카타물산", "경영기획", "상시", "반쯤")], todo
         assert board["todo"][2]["href"] == "https://example.com/1#apply"
+        assert board["todo"][2]["apply"] == "https://example.com/apply/1"
+        assert board["todo"][2]["qual"] == "확인 필요 (사이트 표시는 경력, 본문은 신입)"
+        assert "apply" not in board["todo"][1] and "qual" not in board["todo"][1]
+        assert board["pending"][0]["apply"] == "https://example.com/apply/9"
         assert board["todo"][2]["dir"] == "가나전자/1_상품기획_1220"
         pend = {r["co"] + " " + r["title"]: r for r in board["pending"]}
         assert set(pend) == {"마바테크 IT 기획", "사아은행 디지털 기획", "사아은행 정규직 공채"}
@@ -637,6 +649,7 @@ def selftest():
         assert has("참고", "자차플랫폼", "공고 폴더가 없는")
         assert has("경고", "카타물산", "하위 공고 폴더 1개")
         assert has("경고", "카타물산", "「반쯤」")
+        assert has("경고", "마바테크/2_데이터_1130", "지원 주소가 http로 시작하는")
         assert not any(w == "가나전자/1_상품기획_1220" for _, w, _ in issues)   # 메타를 다 채운 공고
         assert not any(w.startswith(("_", ".")) for _, w, _ in issues)
         assert issues[0][0] == "오류"
