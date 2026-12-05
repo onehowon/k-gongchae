@@ -1,0 +1,20 @@
+{
+ "title": "2026 하반기 공채 보드",
+ "todo": [
+  {"co": "가나전자", "title": "상품기획 신입", "due": "2026-10-20 17:00", "prep": "초안", "href": "https://example.com/jobs/1", "t": "대기업"},
+  {"co": "다라소프트", "title": "서비스기획 (정규직)", "due": "상시", "prep": "시작 전", "href": "https://example.com/jobs/2", "t": "IT·AI"},
+  {"co": "마바테크", "title": "IT 기획", "due": "2026-10-28", "prep": "서류 완성", "href": "https://example.com/jobs/3", "t": "중견"}
+ ],
+ "pending": [
+  {"co": "사아은행", "title": "디지털 기획", "sent": "10.02", "next": "인적성 10.18", "href": "https://example.com/jobs/4", "t": "대기업",
+   "flow": "서류|done,인적성|now,1차 면접|todo,최종 면접|todo"},
+  {"co": "자차플랫폼", "title": "PM 채용연계형 인턴", "sent": "10.05", "next": "", "href": "https://example.com/jobs/5", "t": "IT·AI",
+   "flow": "서류|now,면접|todo,인턴|todo"}
+ ],
+ "failed": [
+  {"co": "카타물산", "title": "경영기획", "stage": "서류", "when": "09.30"},
+  {"co": "파하모빌리티", "title": "사업개발", "stage": "1차 면접", "when": "10.01"},
+  {"co": "가나게임즈", "title": "사업 인턴", "stage": "면접 불참", "when": "10.03"},
+  {"co": "다라반도체", "title": "AI 해커톤", "stage": "1차 예선", "when": "09.25"}
+ ]
+}

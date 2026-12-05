@@ -1,0 +1,10 @@
+{
+ "note": "작업 폴더에 sources.json으로 복사해서 쓴다. type은 references/sources.md의 유형 이름이다.",
+ "sources": [
+  {"name": "예시 회사 (Greenhouse)", "type": "greenhouse", "board": "example-board", "terms_checked": false},
+  {"name": "예시 회사 (Lever)", "type": "lever", "company": "example-company", "terms_checked": false},
+  {"name": "예시 회사 (recruiter.co.kr)", "type": "recruiter", "host": "example.recruiter.co.kr", "terms_checked": false},
+  {"name": "예시 채용 정보 사이트 (sitemap)", "type": "sitemap", "url": "https://jobs.example.com/sitemap.xml", "terms_checked": false},
+  {"name": "예시 채용 정보 사이트 (번호형)", "type": "sequential", "url": "https://jobs.example.com/posting/{id}", "max_new": 200, "terms_checked": false}
+ ]
+}
